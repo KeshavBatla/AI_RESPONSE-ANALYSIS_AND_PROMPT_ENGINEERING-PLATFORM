@@ -15,7 +15,11 @@ The repository is configured for split cloud hosting (Figure~\ref{fig:deployment
 \begin{itemize}
   \item \textbf{Backend (Render — \texttt{render.yaml}):} Python \texttt{3.12.8} web service built with \texttt{pip install -r requirements.txt}, started with \texttt{python -m uvicorn KeshavBatla.backend\_main:app --host 0.0.0.0 --port \$PORT}, health-checked at \texttt{/api/health}, connected to managed PostgreSQL via \texttt{DATABASE\_URL} (\texttt{psycopg[binary]}).
   \item \textbf{Frontend (Vercel — \texttt{Diviyansh/}):} Vite preset, Root Directory \texttt{Diviyansh}, Build Command \texttt{npm run build}, Output Directory \texttt{dist}, configured with \texttt{VITE\_API\_BASE\_URL} pointing to the Render \texttt{/api} endpoint.
-  \item \textbf{Pending Deployment Placeholders:} Live Render and Vercel URLs are currently being provisioned independently by the project owner and remain marked as unverified placeholders until end-to-end live URL smoke tests complete.
+  \item \textbf{Verified Live Deployment Endpoints:}
+    \begin{itemize}
+      \item Frontend (Vercel): \url{https://reponselens.vercel.app/} (verified returning HTTP \texttt{200}).
+      \item Backend (Render): \url{https://responselens-backend.onrender.com} (verified \texttt{GET /api/health} returning HTTP \texttt{200} \texttt{\{"status":"ok"\}} and \texttt{GET /api/history} returning HTTP \texttt{403} without authorization, confirming public history protection).
+    \end{itemize}
 \end{itemize}
 
 \subsection{Testing Methodology and Automated Results}

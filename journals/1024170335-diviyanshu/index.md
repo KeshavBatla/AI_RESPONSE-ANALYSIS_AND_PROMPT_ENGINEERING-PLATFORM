@@ -1,8 +1,8 @@
 # Diviyanshu’s Journal
 
-- **Name:** Diviyanshu `[Placeholder: confirm spelling Diviyanshu vs Diviyansh/ folder name]`
+- **Name:** Diviyanshu
 - **Roll No.:** 1024170335
-- **Email:** `[Placeholder: confirm @thapar.edu email]`
+- **Email:** `dverma_be24@thapar.edu`
 - **Primary Role:** Responsive Frontend Dashboard, Visualization, and Vercel Build Configuration (`Diviyansh/`)
 
 ## Entries

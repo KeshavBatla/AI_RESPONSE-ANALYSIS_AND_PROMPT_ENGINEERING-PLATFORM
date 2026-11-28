@@ -15,4 +15,7 @@
 - **Output Directory:** `dist`
 - **Env Var:** `VITE_API_BASE_URL=https://<your-render-service>.onrender.com/api`
 
-> **Deployment Status:** Render and Vercel URLs are currently pending owner provisioning (`[Placeholder: live frontend URL]`, `[Placeholder: live backend URL]`).
+## Live Deployment URLs
+
+- **Frontend (Vercel):** <https://reponselens.vercel.app/> (verified HTTP 200)
+- **Backend (Render):** <https://responselens-backend.onrender.com> (verified `/api/health` HTTP 200 `{"status":"ok"}` and `/api/history` HTTP 403 privacy lock)

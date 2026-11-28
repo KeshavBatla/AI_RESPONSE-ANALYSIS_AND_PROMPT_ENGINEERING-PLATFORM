@@ -2,7 +2,7 @@
 
 - **Name:** Keshav Batla
 - **Roll No.:** 1024170374
-- **Email:** `[Placeholder: confirm @thapar.edu email; git commit identity: batlakeshav@gmail.com]`
+- **Email:** `kbatla_be24@thapar.edu`
 - **Primary Role:** Backend APIs, Gemini SDK Integration, Prompt Optimizer, and Deployment Configuration (`KeshavBatla/`)
 
 ## Entries

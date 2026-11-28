@@ -3,6 +3,9 @@ Website link: https://reponselens.vercel.app/
 
 ResponseLens is a full-stack React + FastAPI + SQLAlchemy platform that lets users compare a raw prompt against an AI-engineered prompt and evaluate both resulting responses side by side across five transparent heuristic quality metrics.
 
+- **Live Frontend (Vercel):** <https://reponselens.vercel.app/>
+- **Live Backend (Render):** <https://responselens-backend.onrender.com> (`/api/health`)
+
 ## Final Application Features
 
 - **Four-Panel Interactive Workflow (in order):**
