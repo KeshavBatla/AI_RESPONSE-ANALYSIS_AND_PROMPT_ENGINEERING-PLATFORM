@@ -1,0 +1,18 @@
+\contentsline {figure}{\numberline {1}{\ignorespaces Production system architecture showing frontend, FastAPI orchestration, Gemini SDK, heuristic engine, and conditional SQLAlchemy persistence.}}{6}{figure.caption.10}%
+\contentsline {figure}{\numberline {2}{\ignorespaces End-to-end four-panel workflow and full-width heuristic comparison dashboard.}}{6}{figure.caption.11}%
+\contentsline {figure}{\numberline {3}{\ignorespaces DFD Level 0 context diagram of the ResponseLens platform.}}{7}{figure.caption.12}%
+\contentsline {figure}{\numberline {4}{\ignorespaces DFD Level 1 processing pipeline with privacy-guarded persistence.}}{8}{figure.caption.13}%
+\contentsline {figure}{\numberline {5}{\ignorespaces Detailed pipeline DFD for prompt optimization and fair heuristic comparison.}}{8}{figure.caption.14}%
+\contentsline {figure}{\numberline {6}{\ignorespaces UML Use Case diagram reflecting all implemented ResponseLens capabilities.}}{9}{figure.caption.15}%
+\contentsline {figure}{\numberline {7}{\ignorespaces UML Sequence diagram for the three-call Gemini workflow and staged UI rendering.}}{10}{figure.caption.16}%
+\contentsline {figure}{\numberline {8}{\ignorespaces UML Activity diagram illustrating staged execution and resilient retry recovery.}}{10}{figure.caption.17}%
+\contentsline {figure}{\numberline {9}{\ignorespaces UML Class diagram of FastAPI schemas, optimizer structures, provider adapter, and ORM models.}}{11}{figure.caption.18}%
+\contentsline {figure}{\numberline {10}{\ignorespaces Component diagram preserving the team module structure and external drivers.}}{11}{figure.caption.19}%
+\contentsline {figure}{\numberline {11}{\ignorespaces Entity Relationship diagram distinguishing the active \texttt {evaluation\_sessions} runtime table from legacy Week-1 schema definitions.}}{12}{figure.caption.20}%
+\contentsline {figure}{\numberline {12}{\ignorespaces Deployment diagram contrasting local SQLite development with production Vercel + Render + PostgreSQL hosting.}}{13}{figure.caption.21}%
+\contentsline {figure}{\numberline {13}{\ignorespaces Initial ResponseLens four-panel workspace showing empty states, Sample prompt loader, and Evaluation Workspace / History navigation.}}{20}{figure.caption.32}%
+\contentsline {figure}{\numberline {14}{\ignorespaces Completed four-panel workflow for the live photosynthesis prompt showing Panel~1 (Prompt), Panel~2 (Baseline Answer), Panel~3 (Instruction), and Panel~4 (Enhanced Answer).}}{20}{figure.caption.33}%
+\contentsline {figure}{\numberline {15}{\ignorespaces Close-up of Panel~3 (\emph {AI-Enhanced Prompt}) highlighting the \emph {INSTRUCTION TO MODEL} badge, rewritten prompt, and itemized improvements.}}{21}{figure.caption.34}%
+\contentsline {figure}{\numberline {16}{\ignorespaces Full-width metrics comparison dashboard displaying overall score KPIs, signed delta, and responsive SVG grouped bar chart.}}{22}{figure.caption.35}%
+\contentsline {figure}{\numberline {17}{\ignorespaces Metric breakdown table, side-by-side response observations, improvement summary tags, and explicit heuristic disclaimer.}}{22}{figure.caption.36}%
+\contentsline {figure}{\numberline {18}{\ignorespaces Separate Evaluation History view listing persisted sessions with timestamp, model, mode, score delta, and \emph {Open in Workspace} action.}}{23}{figure.caption.37}%

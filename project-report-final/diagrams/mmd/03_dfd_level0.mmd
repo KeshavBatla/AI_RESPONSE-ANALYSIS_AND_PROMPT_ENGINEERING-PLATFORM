@@ -1,0 +1,7 @@
+flowchart LR
+    User[User Browser] -->|Original Prompt| SYS((0.0 ResponseLens<br/>Platform))
+    SYS -->|Responses, Enhanced Prompt, Scores, Chart| User
+    SYS -->|3 Prompts + System Rules| GEM[Google Gemini API]
+    GEM -->|Generated Text & JSON| SYS
+    SYS -->|Session Record if Allowed| DB[(Evaluation Store<br/>SQLite / PostgreSQL)]
+    DB -->|Saved History| SYS

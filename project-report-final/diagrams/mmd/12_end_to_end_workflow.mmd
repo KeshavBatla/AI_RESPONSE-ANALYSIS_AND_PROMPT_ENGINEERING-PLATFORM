@@ -1,0 +1,7 @@
+flowchart LR
+    P1[Panel 1: Original Prompt] --> P2[Panel 2: Original AI Response]
+    P2 --> P3[Panel 3: AI-Enhanced Prompt<br/>Instruction Only]
+    P3 --> P4[Panel 4: Enhanced AI Response<br/>Same Model]
+    P1 --> CMP[Comparison Dashboard<br/>Overall Scores, Grouped Bar Chart,<br/>Table & Heuristic Observations]
+    P2 --> CMP
+    P4 --> CMP

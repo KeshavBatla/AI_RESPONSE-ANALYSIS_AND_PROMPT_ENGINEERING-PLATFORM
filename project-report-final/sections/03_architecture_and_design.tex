@@ -1,0 +1,125 @@
+\section{System Architecture, Modeling, and Database Design}
+
+\subsection{System Architecture \BvrHint{three-tier + external LLM}}
+ResponseLens follows a clean three-tier web architecture decoupled from an external generative AI service:
+\begin{enumerate}
+  \item \textbf{Presentation Tier (\texttt{Diviyansh/}):} A React 18 single-page application bundled by Vite 6. It orchestrates the four-stage pipeline via sequential \texttt{fetch} requests to \texttt{VITE\_API\_BASE\_URL}, renders staged responses safely with \texttt{react-markdown}, draws a custom responsive SVG grouped bar chart, and separates the evaluation workspace from the History view.
+  \item \textbf{Application \& Orchestration Tier (\texttt{KeshavBatla/}):} A FastAPI application exposing validated Pydantic v2 endpoints, enforcing per-IP rate limits, restricting CORS origins via \texttt{FRONTEND\_ORIGINS}, isolating prompt optimization instructions in \texttt{prompt\_optimizer.py}, and normalizing Gemini SDK errors.
+  \item \textbf{Analysis \& Data Tier (\texttt{Gurshant/}):} A shared module containing the deterministic five-metric heuristic analyzer, the fair comparison function \texttt{compare\_responses}, and SQLAlchemy 2.x ORM definitions targeting SQLite locally and PostgreSQL in production.
+  \item \textbf{External AI Provider:} Google Gemini API accessed through \texttt{google-genai>=2.0.0} using \texttt{client.models.generate\_content} with server-side credentials.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.96\linewidth]{assets/diagrams/01_system_architecture.pdf}
+\caption{Production system architecture showing frontend, FastAPI orchestration, Gemini SDK, heuristic engine, and conditional SQLAlchemy persistence.}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{End-to-End Four-Panel Workflow}
+As illustrated in Figure~\ref{fig:e2e_workflow}, the user experience mirrors the internal data flow in four sequential panels placed left-to-right on desktop displays (with responsive two-column tablet and single-column mobile fallbacks), followed by the full-width comparison dashboard.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.96\linewidth]{assets/diagrams/12_end_to_end_workflow.pdf}
+\caption{End-to-end four-panel workflow and full-width heuristic comparison dashboard.}
+\label{fig:e2e_workflow}
+\end{figure}
+
+\subsection{Data Flow Diagrams (DFDs)}
+
+\subsubsection{DFD Level 0 -- System Context}
+Figure~\ref{fig:dfd0} depicts the top-level context boundary. The user supplies an original prompt and receives rendered responses, the rewritten prompt instruction, heuristic scores, and comparison charts. External interactions are bounded strictly to the Gemini API (three calls per workflow) and the conditional relational store.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.94\linewidth]{assets/diagrams/03_dfd_level0.pdf}
+\caption{DFD Level 0 context diagram of the ResponseLens platform.}
+\label{fig:dfd0}
+\end{figure}
+
+\subsubsection{DFD Level 1 -- Processing and Access-Controlled Persistence}
+Figure~\ref{fig:dfd1} decomposes the system into six numbered processes: input validation and rate limiting (\texttt{1.0}), baseline generation (\texttt{2.0}), data-delimited prompt optimization (\texttt{3.0}), enhanced generation (\texttt{4.0}), fair comparison (\texttt{5.0}), and access-controlled history (\texttt{6.0}) backed by data store \texttt{D1 (evaluation\_sessions)}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.96\linewidth]{assets/diagrams/04_dfd_level1.pdf}
+\caption{DFD Level 1 processing pipeline with privacy-guarded persistence.}
+\label{fig:dfd1}
+\end{figure}
+
+\subsubsection{DFD Level 2 -- Optimization \& Heuristic Evaluation Detail}
+Figure~\ref{fig:dfd2} details the internal sub-processes of prompt optimization (\texttt{3.1}--\texttt{3.3}) and requirement-aware scoring (\texttt{5.1}--\texttt{5.3}), highlighting that explicit requirement extraction operates exclusively on the \emph{original} prompt.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.96\linewidth]{assets/diagrams/05_dfd_level2_pipeline.pdf}
+\caption{Detailed pipeline DFD for prompt optimization and fair heuristic comparison.}
+\label{fig:dfd2}
+\end{figure}
+
+\subsection{UML Behavioral and Structural Modeling}
+
+\subsubsection{Use Case Diagram}
+Figure~\ref{fig:use_case} models interactions between the \textbf{End User}, \textbf{Admin/Developer}, and \textbf{Google Gemini API}. Unlike the prototype-stage diagram where prompt optimization, comparison, and history were dashed future items, all three capabilities are fully integrated inside the final system boundary.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{assets/diagrams/02_use_case_diagram.pdf}
+\caption{UML Use Case diagram reflecting all implemented ResponseLens capabilities.}
+\label{fig:use_case}
+\end{figure}
+
+\subsubsection{Sequence Diagram}
+Figure~\ref{fig:sequence} traces the exact runtime sequence of HTTP requests and responses. Notably, the React dashboard renders each panel immediately upon completion of its corresponding API call so the user reads Panel~2 before Stages~2--4 conclude.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.97\linewidth]{assets/diagrams/06_sequence_diagram.pdf}
+\caption{UML Sequence diagram for the three-call Gemini workflow and staged UI rendering.}
+\label{fig:sequence}
+\end{figure}
+
+\subsubsection{Activity Diagram}
+Figure~\ref{fig:activity} captures control flow, client-side validation, exception branching, and the UI's \emph{Retry stage} recovery path that resumes from the failed stage without discarding earlier generated panels.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{assets/diagrams/07_activity_diagram.pdf}
+\caption{UML Activity diagram illustrating staged execution and resilient retry recovery.}
+\label{fig:activity}
+\end{figure}
+
+\subsubsection{Class Diagram and Component Diagram}
+Figures~\ref{fig:class_diag} and~\ref{fig:component_diag} document the implemented Python Pydantic schemas, optimizer dataclasses, SQLAlchemy ORM classes, and module dependencies across \texttt{Diviyansh/}, \texttt{KeshavBatla/}, and \texttt{Gurshant/}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.96\linewidth]{assets/diagrams/08_class_diagram.pdf}
+\caption{UML Class diagram of FastAPI schemas, optimizer structures, provider adapter, and ORM models.}
+\label{fig:class_diag}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{assets/diagrams/10_component_diagram.pdf}
+\caption{Component diagram preserving the team module structure and external drivers.}
+\label{fig:component_diag}
+\end{figure}
+
+\subsection{Database Design and Entity Relationship Diagram}
+Figure~\ref{fig:erd} presents the actual database schema defined in \texttt{Gurshant/database\_analysis.py}. At runtime, \texttt{init\_db()} creates and queries \texttt{evaluation\_sessions} (\texttt{EvaluationSession}), which stores each completed four-panel evaluation atomically with JSON-serialized score payloads, overall scores, signed delta, model identifier, execution mode (\texttt{live} or \texttt{demo}), and UTC timestamp. The legacy Week-1 normalized tables (\texttt{prompts}, \texttt{responses}, and \texttt{analysis\_results}) remain defined in the module for backward schema compatibility but are not written by the runtime API routes.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{assets/diagrams/09_erd_diagram.pdf}
+\caption{Entity Relationship diagram distinguishing the active \texttt{evaluation\_sessions} runtime table from legacy Week-1 schema definitions.}
+\label{fig:erd}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{assets/diagrams/11_deployment_diagram.pdf}
+\caption{Deployment diagram contrasting local SQLite development with production Vercel + Render + PostgreSQL hosting.}
+\label{fig:deployment}
+\end{figure}

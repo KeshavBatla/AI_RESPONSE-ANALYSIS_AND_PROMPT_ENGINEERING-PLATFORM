@@ -1,0 +1,36 @@
+classDiagram
+    class OptimizationResult {
+        +str optimized_prompt
+        +list~str~ improvements
+    }
+    class OptimizedPromptSchema {
+        +str optimized_prompt
+        +list~str~ improvements
+    }
+    class AnalysisResult {
+        +int relevance
+        +int clarity
+        +int conciseness
+        +int completeness
+        +int structure
+        +list~str~ explanations
+    }
+    class EvaluationSession {
+        +int id
+        +str original_prompt
+        +str original_response
+        +str enhanced_prompt
+        +str enhanced_response
+        +float original_overall
+        +float enhanced_overall
+        +float overall_delta
+        +str model
+        +str mode
+        +datetime created_at
+    }
+    class AIProviderError {
+        +int status_code
+        +str user_detail
+    }
+    OptimizedPromptSchema ..> OptimizationResult : parsed into
+    AnalysisResult ..> EvaluationSession : serialized into

@@ -1,0 +1,9 @@
+flowchart LR
+    IN[Original Prompt] --> P31((3.1 Wrap in<br/>original_prompt tags))
+    P31 --> P32((3.2 Gemini JSON<br/>Schema + 503 Retry))
+    P32 --> P33((3.3 Parse OptimizedPromptSchema<br/>or Text Fallback))
+    IN --> P51((5.1 Extract Explicit<br/>Requirements))
+    P33 -->|Generate Enhanced Resp| P52((5.2 Score Orig & Enh<br/>Against Original Prompt))
+    P51 --> P52
+    P52 --> P53((5.3 Equal-Weight Means<br/>& Signed Deltas))
+    P53 --> OUT[CompareResponse +<br/>Heuristic Disclaimer]

@@ -1,0 +1,14 @@
+flowchart LR
+    User([End User]) --- UC1([Load Sample Prompt])
+    User --- UC2([Enter Original Prompt])
+    User --- UC3([Run 4-Panel Evaluation])
+    User --- UC4([Copy Output / Retry Stage])
+    User --- UC5([View Evaluation History])
+    UC3 -.->|include| UC6([Generate Original & Enhanced Responses])
+    UC3 -.->|include| UC7([Optimize Prompt Instruction])
+    UC3 -.->|include| UC8([Compare Metrics & Grouped Chart])
+    UC4 -.->|extend| UC3
+    UC6 --- Gemini[Google Gemini API]
+    UC7 --- Gemini
+    Admin([Admin / Developer]) --- UC5
+    Admin --- UC9([Check /api/health & Configure Env])

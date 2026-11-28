@@ -1,0 +1,38 @@
+site_name: "ResponseLens — UCS503P Software Engineering Project"
+repo_url: https://github.com/KeshavBatla/AI_RESPONSE-ANALYSIS_AND_PROMPT_ENGINEERING-PLATFORM
+repo_name: AI_RESPONSE-ANALYSIS_AND_PROMPT_ENGINEERING-PLATFORM
+
+theme:
+  name: material
+  custom_dir: docs/assets/theme-overrides
+  features:
+    - navigation.footer
+    - navigation.tracking
+    - navigation.top
+    - toc.integrate
+  palette:
+    primary: teal
+    accent: teal
+  logo: assets/tiet-logo.svg
+  favicon: assets/favicon.png
+
+plugins:
+  - search
+  - literate-nav:
+      nav_file: summary.md
+
+extra_css:
+  - assets/stylesheets/extra.css
+
+markdown_extensions:
+  - abbr
+  - attr_list
+  - toc:
+      permalink: true
+  - footnotes
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - sane_lists

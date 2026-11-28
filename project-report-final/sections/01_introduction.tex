@@ -1,0 +1,46 @@
+\section{Introduction, Problem Statement, and Scope}
+
+\subsection{Introduction \BvrHint{project overview}}
+Large Language Models (LLMs) have become routine tools for software engineering, technical explanation, summarization, analytical reasoning, and educational assistance. Despite widespread adoption, end-user workflows remain largely single-shot: a user submits an informal prompt, reads the generated text, and manually edits or re-submits the prompt whenever the output misses formatting rules, exceeds length expectations, or uses an inappropriate register. Existing chat interfaces provide little visibility into \emph{how} a prompt's wording influences observable response characteristics or \emph{whether} an edited prompt actually improved measurable properties relative to the original request.
+
+\textbf{ResponseLens} (\emph{AI Response Analysis and Prompt Engineering Platform}) addresses this gap through a transparent, side-by-side software engineering platform. Rather than training a proprietary model or claiming access to hidden model reasoning, ResponseLens orchestrates an external generative provider (Google Gemini) alongside deterministic, inspectable text heuristics inside a responsive web application. Users observe four progressive artifacts in a unified four-column workspace—the \emph{Original Prompt}, \emph{Original AI Response}, \emph{AI-Enhanced Prompt}, and \emph{Enhanced AI Response}—followed immediately by a quantitative before-versus-after comparison dashboard.
+
+\subsection{Problem Statement \BvrHint{identified engineering gaps}}
+Practical evaluation of generative AI interactions reveals five recurring engineering pain points that motivate this platform:
+\begin{enumerate}
+  \item \textbf{Opaque response quality:} Users receive raw generated prose or code without structured diagnostics indicating whether the text covers prompt terms, maintains readable sentence lengths, respects word budgets, or satisfies explicit formatting requests.
+  \item \textbf{Inefficient trial-and-error iteration:} When an output misses constraints (for example, failing to produce an exact bullet count or target audience tone), users repeatedly regenerate answers without seeing how a systematically engineered prompt alters the resulting output.
+  \item \textbf{Conflation of instructions and answers:} Naive prompt-rewriting wrappers often confuse the model into answering the original question instead of returning an improved, reusable prompt instruction, or they inadvertently inject fabricated constraints.
+  \item \textbf{Unfair baseline comparisons:} Comparing an original answer scored against a short prompt with a new answer scored against an expanded prompt introduces evaluation bias because the two responses are judged under different criteria.
+  \item \textbf{Deployment and privacy risks:} Prototyping tools frequently hardcode provider API keys in browser variables, omit rate limits, or expose stored prompt histories to unauthenticated public visitors.
+\end{enumerate}
+
+\subsection{Motivation \BvrHint{contextual relevance}}
+Following the UCS503P project selection heuristics (time-to-value, contextual relevance, engine availability, scalability, and measurable evaluation), ResponseLens focuses on observable software engineering deliverables rather than speculative machine learning research. Students, developers, and educators regularly interact with rate-limited AI APIs; reducing wasted generations and making prompt-level changes measurable yields immediate practical utility. Furthermore, building a decoupled React--FastAPI--SQLAlchemy system creates a realistic full-stack engineering exercise spanning REST API design, schema validation, prompt injection resistance, deterministic NLP heuristics, automated testing, and multi-environment cloud deployment.
+
+\subsection{Project Objectives \BvrHint{measurable engineering goals}}
+The primary objectives of the completed platform are:
+\begin{itemize}
+  \item \textbf{O-01 (Complete Four-Panel Workflow):} Implement an end-to-end pipeline where a user submits any arbitrary prompt (coding, educational, analytical, summarization, or creative), views the baseline answer, inspects an AI-engineered prompt instruction, and compares a second answer produced by the same configured model.
+  \item \textbf{O-02 (Data-Delimited Prompt Optimization):} Build a dedicated prompt engineering module that treats the user's input strictly as data, preserves intent and explicit constraints, and returns a validated standalone instruction plus concise improvement notes.
+  \item \textbf{O-03 (Fair, Transparent Heuristic Comparison):} Evaluate both original and enhanced responses against the \emph{same original prompt} across five bounded metrics (0--100) using equal weighting, reporting honest positive, negative, and zero point differences alongside explicit non-factuality disclaimers.
+  \item \textbf{O-04 (Staged User Experience):} Render Panel~2, Panel~3, Panel~4, and the comparison dashboard progressively as each stage completes, supporting safe Markdown rendering, SVG grouped bar visualization, copy actions, and per-stage error recovery.
+  \item \textbf{O-05 (Dual-Target Persistence \& Security):} Persist evaluation sessions locally via SQLite and support managed PostgreSQL in production while keeping Gemini credentials exclusively on the backend and disabling anonymous public session storage by default.
+\end{itemize}
+
+\subsection{Project Scope \BvrHint{system boundaries}}
+\subsubsection*{In-Scope Capabilities}
+\begin{itemize}
+  \item Single-turn text prompt submission (up to 12,000 characters) and response analysis (up to 50,000 characters).
+  \item Live text generation and structured prompt optimization via Google Gemini (\texttt{google-genai} $\ge 2.0.0$), plus an explicitly labelled deterministic \texttt{DEMO\_MODE} for offline demonstrations.
+  \item Deterministic heuristic scoring across Relevance, Clarity, Conciseness, Completeness, and Structure, with requirement extraction for explicit bullet counts, numbered lists, word budgets, JSON, Markdown tables, and programming-context code requests.
+  \item Separate Evaluation History interface backed by SQLAlchemy (\texttt{evaluation\_sessions}), guarded by \texttt{PUBLIC\_DEPLOYMENT} and \texttt{ALLOW\_PUBLIC\_PERSISTENCE} controls.
+  \item Automated \texttt{pytest} suite (mocking paid API calls), Vite production bundle, Render backend configuration (\texttt{render.yaml}), and Vercel frontend compatibility.
+\end{itemize}
+
+\subsubsection*{Out-of-Scope Boundaries}
+\begin{itemize}
+  \item Training, fine-tuning, or hosting custom language models or claiming access to internal chain-of-thought reasoning.
+  \item Semantic truthfulness verification, factual fact-checking, or LLM-as-a-judge grading (explicitly disclaimed across the UI, API responses, and documentation).
+  \item Multi-tenant user authentication accounts, multimodal file/image uploads, or paid infrastructure auto-provisioning.
+\end{itemize}

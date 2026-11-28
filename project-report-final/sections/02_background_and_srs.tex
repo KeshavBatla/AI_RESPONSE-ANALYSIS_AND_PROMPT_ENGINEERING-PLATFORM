@@ -1,0 +1,87 @@
+\section{Background, Related Systems, and Software Requirements Specification}
+
+\subsection{Background and Related Work \BvrHint{engineering context}}
+Prompt engineering has evolved from ad-hoc trial edits into structured practices emphasizing explicit role framing, audience specification, task decomposition, and strict output formatting~\cite{gemini_docs,prompt_guide}. Commercial and open-source developer workbenches (such as model playgrounds and prompt evaluation harnesses) typically fall into two categories:
+\begin{itemize}
+  \item \textbf{API Playgrounds:} Interactive consoles focused on raw parameter tuning (temperature, system instructions, token limits) that leave systematic prompt rewriting and before-versus-after output comparison entirely to the user.
+  \item \textbf{Tracing and LLM-as-a-Judge Suites:} Enterprise observability platforms designed around large batch datasets and secondary evaluator models, introducing significant infrastructure overhead and opaque neural scoring.
+\end{itemize}
+ResponseLens occupies a lightweight, educational, and transparent middle ground: it pairs single-prompt optimization with deterministic, zero-cost surface heuristics so users immediately understand \emph{why} two outputs differ on measurable text features without incurring extra LLM evaluation calls.
+
+\subsection{Existing System vs.\ Proposed (Implemented) System}
+During the prototype checkpoint (October 2026), the application implemented only a single-panel workflow (\emph{Prompt $\rightarrow$ Response $\rightarrow$ Five Heuristic Cards}), relied on the legacy \texttt{google-genai<2.0} Interactions API, and left SQLAlchemy models disconnected from runtime code. Table~\ref{tab:existing_vs_final} contrasts the earlier prototype checkpoint with the final implemented platform.
+
+\begin{table}[H]
+\centering
+\caption{Comparison between the prototype checkpoint and the final implemented ResponseLens system.}
+\label{tab:existing_vs_final}
+{\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.22\linewidth} >{\raggedright\arraybackslash}p{0.35\linewidth} X@{}}
+\toprule
+\textbf{Dimension} & \textbf{Prototype Checkpoint (Oct 2026)} & \textbf{Final Platform (Nov 2026)} \\
+\midrule
+User Workflow & Single prompt input and single response view. & Four-panel side-by-side layout: Original Prompt $\rightarrow$ Original Response $\rightarrow$ Enhanced Prompt $\rightarrow$ Enhanced Response. \\
+Prompt Engineering & Not implemented (planned future work). & Dedicated \texttt{prompt\_optimizer.py} module using \texttt{<original\_prompt>} delimiters and structured JSON schema. \\
+Gemini SDK & \texttt{google-genai>=1.0,<2.0} using legacy Interactions API (prone to HTTP 400). & \texttt{google-genai>=2.0.0,<4.0} (verified \texttt{3.6.1}) using \texttt{client.models.generate\_content} with transient \texttt{503} retries. \\
+Heuristic Scoring & Basic keyword overlap, sentence length, word count, comma/``and'' split, binary structure. & Requirement-aware heuristics detecting bullet/numbered counts, word budgets, JSON, tables, and code blocks; fair comparison against original prompt. \\
+Comparison \& Charts & Not implemented. & Full-width comparison dashboard: KPI cards, signed deltas ($+,-,0$), SVG grouped bar chart, breakdown table, observations. \\
+Persistence & Unwired legacy ORM definitions only. & Active \texttt{EvaluationSession} table via SQLite locally (\texttt{NullPool}) and PostgreSQL (\texttt{psycopg[binary]}) in production. \\
+Security \& Hosting & Local dev only; no rate limiter. & Per-IP rate limiting (\texttt{X-Forwarded-For}), \texttt{PUBLIC\_DEPLOYMENT} privacy guard, \texttt{render.yaml}, Vercel-ready build. \\
+\bottomrule
+\end{tabularx}
+}
+\end{table}
+
+\subsection{Software Requirements Specification (SRS)}
+
+\subsubsection{Functional Requirements}
+Table~\ref{tab:srs_fr} enumerates the implemented functional requirements traced directly to runtime modules.
+
+\begin{table}[H]
+\centering
+\caption{Functional requirements of the ResponseLens platform.}
+\label{tab:srs_fr}
+{\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.08\linewidth} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{0.27\linewidth}@{}}
+\toprule
+\textbf{ID} & \textbf{Requirement Specification} & \textbf{Verified Module} \\
+\midrule
+FR-01 & Accept arbitrary non-empty prompts up to 12,000 characters with a live character counter and one-click sample prompt loader. & \path{Diviyansh/frontend_App.jsx} \\
+FR-02 & Generate an original AI response via \texttt{POST /api/generate} using the backend-configured Gemini model. & \path{KeshavBatla/backend_main.py} \\
+FR-03 & Optimize the original prompt via \texttt{POST /api/optimize}, treating the input as data and returning a standalone rewritten instruction plus improvement notes---never an answer. & \path{KeshavBatla/prompt_optimizer.py} \\
+FR-04 & Generate an enhanced AI response via \texttt{POST /api/generate} using the enhanced prompt and the \emph{same} configured Gemini model. & \path{KeshavBatla/backend_main.py} \\
+FR-05 & Complete the standard generation and optimization workflow in exactly three LLM calls (excluding automatic transient retries). & \path{frontend_App.jsx}, \path{backend_main.py} \\
+FR-06 & Provide standalone single-response analysis via \texttt{POST /api/analyze} returning five integer scores (0--100) and explanations. & \path{Gurshant/database_analysis.py} \\
+FR-07 & Evaluate and compare original and enhanced responses against the \emph{same original prompt} via \texttt{POST /api/compare}, computing equal-weighted overall scores and signed metric deltas ($+,-,0$). & \path{Gurshant/database_analysis.py} \\
+FR-08 & Display results in four ordered panels (4-column desktop, 2-column tablet, 1-column mobile) with progressive staged rendering, copy buttons, and safe Markdown rendering. & \path{Diviyansh/frontend_App.jsx}, \path{frontend.css} \\
+FR-09 & Render a full-width comparison dashboard with overall score KPIs, SVG grouped bar chart, breakdown table, observations, and heuristic disclaimer. & \path{Diviyansh/frontend_App.jsx} \\
+FR-10 & Support explicit \texttt{DEMO\_MODE=true} deterministic responses and demo prompt optimization when no API key is configured. & \path{backend_main.py}, \path{prompt_optimizer.py} \\
+FR-11 & Persist completed evaluation sessions via SQLAlchemy (\texttt{SQLite} locally, \texttt{PostgreSQL} via \texttt{DATABASE\_URL}) and expose \texttt{GET /api/history} and \texttt{GET /api/history/\{id\}} in a separate History tab. & \path{Gurshant/database_analysis.py}, \path{backend_main.py} \\
+FR-12 & Expose \texttt{GET /api/health} returning \texttt{\{"status":"ok"\}} for uptime and deployment health checks. & \path{KeshavBatla/backend_main.py} \\
+\bottomrule
+\end{tabularx}
+}
+\end{table}
+
+\subsubsection{Non-Functional Requirements}
+\begin{table}[H]
+\centering
+\caption{Non-functional requirements and runtime safeguards.}
+\label{tab:srs_nfr}
+{\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.11\linewidth} >{\raggedright\arraybackslash}p{0.23\linewidth} X@{}}
+\toprule
+\textbf{ID} & \textbf{Quality Attribute} & \textbf{Implemented Realization} \\
+\midrule
+NFR-01 & Credential Security & \texttt{GEMINI\_API\_KEY} resides strictly in backend environment variables; zero secrets appear in \texttt{VITE\_*} variables or browser bundles. \\
+NFR-02 & Public Privacy & When \texttt{PUBLIC\_DEPLOYMENT=true}, \texttt{ALLOW\_PUBLIC\_PERSISTENCE=false} prevents saving anonymous prompts and \texttt{/api/history} rejects unauthenticated requests with HTTP 403. \\
+NFR-03 & API Consumption Guard & Input capped at 12,000 chars; response capped at 50,000 chars; output tokens capped (\texttt{2048} / \texttt{1024}); per-IP sliding-window rate limit (\texttt{30/min}). \\
+NFR-04 & Fault Tolerance & Bounded HTTP timeout (\texttt{30,000 ms}), automatic backoff retry (up to 3 attempts on HTTP 503), sanitized logs, and UI per-stage retry preserving completed panels. \\
+NFR-05 & Evaluation Fairness & Both responses scored identically against the original prompt; zero score manipulation; negative and zero deltas preserved honestly. \\
+NFR-06 & Transparency & Every score explicitly labelled as an observable heuristic indicator, not factual accuracy or semantic correctness. \\
+NFR-07 & Cross-Platform Portability & Runs natively on Windows (CMD/PowerShell) with SQLite \texttt{NullPool} and Linux cloud containers (Render) with PostgreSQL \texttt{psycopg[binary]}. \\
+NFR-08 & XSS Prevention & Markdown rendered via \texttt{react-markdown} and \texttt{remark-gfm} without \texttt{rehype-raw} or \texttt{dangerouslySetInnerHTML}. \\
+\bottomrule
+\end{tabularx}
+}
+\end{table}

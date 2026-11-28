@@ -1,0 +1,19 @@
+erDiagram
+    EVALUATION_SESSIONS {
+        int id PK
+        text original_prompt
+        text original_response
+        text enhanced_prompt
+        text enhanced_response
+        text prompt_improvements_json
+        text original_scores_json
+        text enhanced_scores_json
+        float original_overall
+        float enhanced_overall
+        float overall_delta
+        varchar model
+        varchar mode
+        datetime created_at
+    }
+    PROMPTS ||--o{ RESPONSES : "legacy 1:N"
+    RESPONSES ||--o| ANALYSIS_RESULTS : "legacy 1:1"

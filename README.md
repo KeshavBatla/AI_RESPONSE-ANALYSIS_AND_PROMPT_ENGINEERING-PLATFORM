@@ -168,7 +168,7 @@ cd Diviyansh && npm run build
 
 Observed results after final backend and frontend changes:
 
-- **Automated Backend & Analysis Tests (`pytest`):** `30 passed` across `tests/test_analysis.py`, `tests/test_optimizer.py`, and `tests/test_api.py` (covering prompt generation, optimization, enhanced generation, metric comparison, negative/zero score deltas, empty/invalid inputs, provider timeout/quota/error sanitization, SQLite persistence, and public history privacy checks).
+- **Automated Backend & Analysis Tests (`pytest`):** `31 passed` across `tests/test_analysis.py`, `tests/test_optimizer.py`, and `tests/test_api.py` (covering prompt generation, optimization, enhanced generation, metric comparison, negative/zero score deltas, empty/invalid inputs, provider timeout/quota/error sanitization, SQLite persistence, PostgreSQL URL normalization, and public history privacy checks).
 - **Frontend Production Build (`vite build`):** Succeeded (`dist/index.html`, CSS, and JS bundles built cleanly with zero errors).
 - **Live End-to-End Gemini Verification (`gemini-3.1-flash-lite`):** Tested with `"Explain photosynthesis to a class 8 student in three bullet points."`:
   - Panel 2 returned a live three-bullet explanation.
@@ -181,3 +181,15 @@ Observed results after final backend and frontend changes:
 - **No User Accounts / Multi-Tenant Auth:** History storage is single-workspace by design; for public hosting without authentication, set `PUBLIC_DEPLOYMENT=true` to lock down history endpoints.
 - **In-Memory Rate Limiting:** The built-in per-IP rate limiter tracks requests in process memory per worker; multi-instance production deployments should enforce limits at a reverse proxy or API gateway.
 - **Transient Upstream Provider Spikes:** Occasional upstream Gemini `503` responses are retried briefly and otherwise surfaced with a clear retry action in the UI.
+
+## Academic Deliverables & Documentation Index
+
+- **Project Proposal:** [`Project_Proposal/`](./Project_Proposal/) (`AI_Response_Analysis_Prompt_Engineering_Platform_Report_v2.tex`, `.pdf`)
+- **Prototype Stage Report:** [`project-report-prototype-stage/`](./project-report-prototype-stage/) (`main.tex`, `main.pdf`, prototype diagrams)
+- **Final Academic Report:** [`project-report-final/`](./project-report-final/) (`main.tex`, `main.pdf`, modular `sections/`, 12 vector diagrams + `.mmd` sources, and live application screenshots)
+- **Individual Team Journals:** [`journals/`](./journals/)
+  - [Keshav Batla (`1024170374`)](./journals/1024170374-keshav-batla/index.md)
+  - [Diviyanshu (`1024170335`)](./journals/1024170335-diviyanshu/index.md)
+  - [Gurshant (`1024170270`)](./journals/1024170270-gurshant/index.md)
+- **MkDocs Documentation:** [`docs/`](./docs/) and [`mkdocs.yml`](./mkdocs.yml)
+- **Submission Checklist:** [`FINAL_SUBMISSION_CHECKLIST.md`](./FINAL_SUBMISSION_CHECKLIST.md) (unresolved placeholders and live URL verification steps)

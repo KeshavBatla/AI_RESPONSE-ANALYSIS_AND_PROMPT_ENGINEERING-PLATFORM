@@ -1,0 +1,14 @@
+flowchart TD
+    S([Start]) --> A[Enter or Load Prompt]
+    A --> B{Non-empty & <= 12k?}
+    B -- No --> ERR1[Show Validation Error]
+    B -- Yes --> C[Stage 1: Generate Original Response]
+    C --> D[Stage 2: Optimize Prompt]
+    D --> E[Stage 3: Generate Enhanced Response]
+    E --> F{Any Stage Error?}
+    F -- Yes --> R[Show Error Banner + Retry Stage]
+    R --> C
+    F -- No --> G[Stage 4: Evaluate & Compare vs Original Prompt]
+    G --> H[Render KPIs, Grouped Bar Chart & Observations]
+    H --> I[Save Session if Local or Token-Authorized]
+    I --> E2([End])

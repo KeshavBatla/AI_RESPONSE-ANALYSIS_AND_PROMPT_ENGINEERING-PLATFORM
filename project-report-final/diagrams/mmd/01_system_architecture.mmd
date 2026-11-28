@@ -1,0 +1,8 @@
+flowchart LR
+    U[React 18 + Vite Frontend<br/>Diviyansh/] -->|HTTPS JSON| API[FastAPI Backend<br/>KeshavBatla/backend_main.py]
+    API -->|Response + Staged Results| U
+    API -->|3 Calls via google-genai| OPT[Prompt Optimizer & Gemini SDK<br/>prompt_optimizer.py]
+    OPT -->|Answers & JSON Schema| API
+    API -->|Orig & Enh Responses| HEUR[Heuristic Engine<br/>Gurshant/database_analysis.py]
+    HEUR -->|Scores & Signed Deltas| API
+    API -->|Local or Authorized| DB[(SQLAlchemy ORM<br/>SQLite / PostgreSQL)]

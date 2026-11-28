@@ -1,0 +1,11 @@
+flowchart TB
+    subgraph Local[Local Development]
+        VDEV[Vite 127.0.0.1:5173] --> UDEV[Uvicorn 127.0.0.1:8000]
+        UDEV --> SQLITE[(responselens.db)]
+        UDEV --> GEM1[Gemini API]
+    end
+    subgraph Prod[Production Hosting]
+        VER[Vercel CDN Diviyansh/dist] -->|HTTPS VITE_API_BASE_URL| REN[Render Web Service PUBLIC_DEPLOYMENT=true]
+        REN --> PG[(Managed PostgreSQL via psycopg)]
+        REN --> GEM2[Gemini API via GEMINI_API_KEY]
+    end

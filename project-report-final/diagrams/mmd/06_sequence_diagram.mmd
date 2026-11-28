@@ -1,0 +1,24 @@
+sequenceDiagram
+    actor User
+    participant UI as React Dashboard
+    participant API as FastAPI Backend
+    participant OPT as Prompt Optimizer
+    participant GEM as Gemini API
+    participant EVAL as Analyzer & DB
+    User->>UI: Submit original prompt
+    UI->>API: POST /api/generate {prompt}
+    API->>GEM: Call 1 models.generate_content(prompt)
+    GEM-->>API: Original answer text
+    API-->>UI: 200 OK -> Render Panel 2
+    UI->>API: POST /api/optimize {prompt}
+    API->>OPT: Wrap prompt as data + system instruction
+    OPT->>GEM: Call 2 structured JSON schema
+    GEM-->>OPT: {optimized_prompt, improvements}
+    API-->>UI: 200 OK -> Render Panel 3 (Instruction)
+    UI->>API: POST /api/generate {optimized_prompt}
+    API->>GEM: Call 3 models.generate_content(same model)
+    GEM-->>API: Enhanced answer text
+    API-->>UI: 200 OK -> Render Panel 4
+    UI->>API: POST /api/compare
+    API->>EVAL: Score both vs original prompt + conditional DB save
+    EVAL-->>UI: Comparison dashboard + KPIs + chart

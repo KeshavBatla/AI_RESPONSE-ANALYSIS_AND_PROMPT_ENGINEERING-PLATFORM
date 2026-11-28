@@ -1,0 +1,8 @@
+\contentsline {table}{\numberline {1}{\ignorespaces Comparison between the prototype checkpoint and the final implemented ResponseLens system.}}{3}{table.caption.7}%
+\contentsline {table}{\numberline {2}{\ignorespaces Functional requirements of the ResponseLens platform.}}{4}{table.caption.8}%
+\contentsline {table}{\numberline {3}{\ignorespaces Non-functional requirements and runtime safeguards.}}{5}{table.caption.9}%
+\contentsline {table}{\numberline {4}{\ignorespaces Technology stack across frontend, backend, AI integration, testing, and persistence.}}{13}{table.caption.22}%
+\contentsline {table}{\numberline {5}{\ignorespaces Implemented FastAPI endpoints in \texttt {KeshavBatla/backend\_main.py}.}}{17}{table.caption.28}%
+\contentsline {table}{\numberline {6}{\ignorespaces Summary of the 31 automated \texttt {pytest} test cases across three test modules.}}{18}{table.caption.29}%
+\contentsline {table}{\numberline {7}{\ignorespaces Verified live evaluation runs against \texttt {gemini-3.1-flash-lite} on the same prompt.}}{19}{table.caption.30}%
+\contentsline {table}{\numberline {8}{\ignorespaces Individual team member roles and verified engineering deliverables.}}{24}{table.caption.38}%

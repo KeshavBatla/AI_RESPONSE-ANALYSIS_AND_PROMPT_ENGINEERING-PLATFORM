@@ -1,0 +1,7 @@
+flowchart LR
+    UI["Diviyansh/ (React + Vite + react-markdown)"] -->|REST JSON| API["KeshavBatla/backend_main.py (FastAPI)"]
+    API --> OPT["KeshavBatla/prompt_optimizer.py"]
+    API --> AN["Gurshant/database_analysis.py"]
+    OPT --> SDK["google-genai SDK >= 2.0.0"]
+    API --> SDK
+    AN --> SQL["SQLAlchemy 2.x (SQLite / psycopg PostgreSQL)"]
