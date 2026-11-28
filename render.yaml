@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: responselens-backend
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m uvicorn KeshavBatla.backend_main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.1-flash-lite
+      - key: FRONTEND_ORIGINS
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DEMO_MODE
+        value: "false"
+      - key: PUBLIC_DEPLOYMENT
+        value: "true"
+      - key: ENABLE_HISTORY
+        value: "true"
+      - key: ALLOW_PUBLIC_PERSISTENCE
+        value: "false"
+      - key: HISTORY_ACCESS_TOKEN
+        sync: false
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "30"
+      - key: GEMINI_TIMEOUT_MS
+        value: "30000"
+      - key: GEMINI_MAX_OUTPUT_TOKENS
+        value: "2048"
+      - key: OPTIMIZER_MAX_OUTPUT_TOKENS
+        value: "1024"
