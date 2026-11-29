@@ -35,6 +35,7 @@ from KeshavBatla.prompt_optimizer import (
     optimize_prompt_demo,
     parse_optimizer_output,
 )
+from KeshavBatla.judge import judge_compare_responses, judge_single_response
 from KeshavBatla.providers import ProviderError, ProviderResult, ProviderRouter
 
 ROOT_ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
@@ -168,6 +169,7 @@ class OptimizeResponse(BaseModel):
 class AnalyzeRequest(BaseModel):
     prompt: str = Field(max_length=MAX_PROMPT_LENGTH)
     response: str = Field(max_length=MAX_RESPONSE_LENGTH)
+    locked_provider: Optional[str] = None
 
 
 class AnalysisResponse(BaseModel):
@@ -177,6 +179,19 @@ class AnalysisResponse(BaseModel):
     completeness: int = Field(ge=0, le=100)
     structure: int = Field(ge=0, le=100)
     explanations: list[str] = Field(min_length=1)
+
+
+class JudgeAnalysisResponse(AnalysisResponse):
+    reasons: Optional[dict[str, str]] = None
+    overall: Optional[float] = None
+    scorer_type: Optional[str] = None
+    verdict: Optional[str] = None
+    judge_provider: Optional[str] = None
+    judge_model: Optional[str] = None
+    input_tokens: int = 0
+    output_tokens: int = 0
+    latency_ms: int = 0
+    disclaimer: Optional[str] = None
 
 
 class MetricDeltas(BaseModel):
@@ -196,11 +211,13 @@ class CompareRequest(BaseModel):
     model: Optional[str] = Field(default=None, max_length=120)
     mode: Literal["live", "demo"] = "live"
     save_history: bool = True
+    use_judge: bool = False
+    locked_provider: Optional[str] = None
 
 
 class CompareResponse(BaseModel):
-    original_scores: AnalysisResponse
-    enhanced_scores: AnalysisResponse
+    original_scores: JudgeAnalysisResponse
+    enhanced_scores: JudgeAnalysisResponse
     original_overall: float
     enhanced_overall: float
     metric_deltas: MetricDeltas
@@ -208,6 +225,13 @@ class CompareResponse(BaseModel):
     comparison_summary: list[str]
     weighting: str
     is_heuristic: bool
+    scorer_type: str = "heuristic"
+    verdict: Optional[str] = None
+    judge_provider: Optional[str] = None
+    judge_model: Optional[str] = None
+    input_tokens: int = 0
+    output_tokens: int = 0
+    latency_ms: int = 0
     disclaimer: str
     session_id: Optional[int] = None
 
@@ -226,6 +250,8 @@ class HistorySessionResponse(BaseModel):
     overall_delta: float
     model: str
     mode: str
+    scorer_type: str = "heuristic"
+    verdict: Optional[str] = None
     created_at: str
 
 
@@ -602,18 +628,6 @@ async def optimize(req: OptimizeRequest, request: Request) -> OptimizeResponse:
             status_code=502,
             detail="The prompt optimizer returned an invalid output. Please try again.",
         ) from None
-        logger.warning("Prompt optimizer output parsing failed: %s", type(exc).__name__)
-        raise HTTPException(
-            status_code=502,
-            detail="The prompt optimizer returned an invalid output. Please try again.",
-        ) from None
-
-    return OptimizeResponse(
-        optimized_prompt=result.optimized_prompt,
-        improvements=result.improvements,
-        model=model,
-        mode="live",
-    )
 
 
 @app.post("/api/analyze", response_model=AnalysisResponse)
@@ -626,6 +640,25 @@ async def analyze(req: AnalyzeRequest) -> AnalysisResponse:
     return AnalysisResponse(**analyze_response(req.prompt, req.response))
 
 
+@app.post("/api/judge", response_model=JudgeAnalysisResponse)
+async def judge_single(req: AnalyzeRequest, request: Request) -> JudgeAnalysisResponse:
+    if not req.prompt.strip():
+        raise HTTPException(status_code=400, detail="Prompt cannot be empty")
+    if not req.response.strip():
+        raise HTTPException(status_code=400, detail="Response cannot be empty")
+
+    _check_rate_limit(request)
+    _, demo_mode = _resolve_credentials()
+    scored = await judge_single_response(
+        router,
+        req.prompt.strip(),
+        req.response.strip(),
+        locked_provider=req.locked_provider,
+        demo_mode=demo_mode,
+    )
+    return JudgeAnalysisResponse(**scored)
+
+
 @app.post("/api/compare", response_model=CompareResponse)
 async def compare(req: CompareRequest, request: Request) -> CompareResponse:
     if not req.original_prompt.strip():
@@ -635,11 +668,23 @@ async def compare(req: CompareRequest, request: Request) -> CompareResponse:
     if not req.enhanced_response.strip():
         raise HTTPException(status_code=400, detail="Enhanced response cannot be empty")
 
-    comparison = compare_responses(
-        original_prompt=req.original_prompt.strip(),
-        original_response=req.original_response.strip(),
-        enhanced_response=req.enhanced_response.strip(),
-    )
+    _, demo_mode = _resolve_credentials()
+    if req.use_judge:
+        comparison = await judge_compare_responses(
+            router,
+            req.original_prompt.strip(),
+            req.original_response.strip(),
+            req.enhanced_response.strip(),
+            locked_provider=req.locked_provider,
+            demo_mode=demo_mode or req.mode == "demo",
+        )
+    else:
+        comparison = compare_responses(
+            original_prompt=req.original_prompt.strip(),
+            original_response=req.original_response.strip(),
+            enhanced_response=req.enhanced_response.strip(),
+        )
+        comparison["scorer_type"] = "heuristic"
 
     session_id: Optional[int] = None
     if (
@@ -666,8 +711,8 @@ async def compare(req: CompareRequest, request: Request) -> CompareResponse:
             logger.warning("Failed to persist evaluation session: %s", type(exc).__name__)
 
     return CompareResponse(
-        original_scores=AnalysisResponse(**comparison["original_scores"]),
-        enhanced_scores=AnalysisResponse(**comparison["enhanced_scores"]),
+        original_scores=JudgeAnalysisResponse(**comparison["original_scores"]),
+        enhanced_scores=JudgeAnalysisResponse(**comparison["enhanced_scores"]),
         original_overall=comparison["original_overall"],
         enhanced_overall=comparison["enhanced_overall"],
         metric_deltas=MetricDeltas(**comparison["metric_deltas"]),
@@ -675,6 +720,13 @@ async def compare(req: CompareRequest, request: Request) -> CompareResponse:
         comparison_summary=comparison["comparison_summary"],
         weighting=comparison["weighting"],
         is_heuristic=comparison["is_heuristic"],
+        scorer_type=comparison.get("scorer_type", "heuristic"),
+        verdict=comparison.get("verdict"),
+        judge_provider=comparison.get("judge_provider"),
+        judge_model=comparison.get("judge_model"),
+        input_tokens=comparison.get("input_tokens", 0),
+        output_tokens=comparison.get("output_tokens", 0),
+        latency_ms=comparison.get("latency_ms", 0),
         disclaimer=comparison["disclaimer"],
         session_id=session_id,
     )
