@@ -35,11 +35,14 @@ from KeshavBatla.prompt_optimizer import (
     optimize_prompt_demo,
     parse_optimizer_output,
 )
+from KeshavBatla.providers import ProviderError, ProviderResult, ProviderRouter
 
 ROOT_ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 load_dotenv(ROOT_ENV_FILE)
 
 logger = logging.getLogger(__name__)
+
+router = ProviderRouter()
 
 DEFAULT_MODEL = "gemini-3.1-flash-lite"
 MAX_PROMPT_LENGTH = 12_000
@@ -131,16 +134,23 @@ app.add_middleware(
 
 class GenerateRequest(BaseModel):
     prompt: str = Field(max_length=MAX_PROMPT_LENGTH)
+    locked_provider: Optional[str] = None
 
 
 class GenerateResponse(BaseModel):
     response: str
     model: str
     mode: Literal["live", "demo"]
+    provider: str = "gemini"
+    input_tokens: int = 0
+    output_tokens: int = 0
+    latency_ms: int = 0
+    is_fallback: bool = False
 
 
 class OptimizeRequest(BaseModel):
     prompt: str = Field(max_length=MAX_PROMPT_LENGTH)
+    locked_provider: Optional[str] = None
 
 
 class OptimizeResponse(BaseModel):
@@ -148,6 +158,11 @@ class OptimizeResponse(BaseModel):
     improvements: list[str]
     model: str
     mode: Literal["live", "demo"]
+    provider: str = "gemini"
+    input_tokens: int = 0
+    output_tokens: int = 0
+    latency_ms: int = 0
+    is_fallback: bool = False
 
 
 class AnalyzeRequest(BaseModel):
@@ -483,37 +498,45 @@ async def generate(req: GenerateRequest, request: Request) -> GenerateResponse:
         raise HTTPException(status_code=400, detail="Prompt cannot be empty")
 
     _check_rate_limit(request)
-    api_key, demo_mode = _resolve_credentials()
-    if not api_key:
+    _, demo_mode = _resolve_credentials()
+
+    try:
+        res = await router.execute(
+            call_type="text",
+            prompt=prompt,
+            locked_provider=req.locked_provider,
+        )
+        # Determine if this was a fallback response
+        is_fb = (
+            req.locked_provider is None
+            and len(router.provider_order) > 0
+            and res.provider != router.provider_order[0]
+        )
+        return GenerateResponse(
+            response=res.text,
+            model=res.model,
+            mode="live",
+            provider=res.provider,
+            input_tokens=res.input_tokens,
+            output_tokens=res.output_tokens,
+            latency_ms=res.latency_ms,
+            is_fallback=is_fb,
+        )
+    except ProviderError as exc:
         if demo_mode:
             return GenerateResponse(
                 response=demo_response(prompt),
                 model="deterministic-demo",
                 mode="demo",
+                provider="demo",
             )
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "AI generation is not configured. Set GEMINI_API_KEY or enable "
-                "DEMO_MODE=true for a clearly labelled demonstration response."
-            ),
-        )
-
-    model = _resolve_model()
-    try:
-        text = await call_ai_provider(prompt, model, api_key)
-    except AIProviderError as exc:
         logger.warning(
-            "Gemini generation failed: status=%s reason=%s",
+            "Generation failed across providers: code=%s status=%s reason=%s",
+            exc.code,
             exc.status_code,
             str(exc),
         )
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail=exc.to_dict(),
-        ) from None
-
-    return GenerateResponse(response=text, model=model, mode="live")
+        raise HTTPException(status_code=exc.status_code, detail=exc.to_dict()) from None
 
 
 @app.post("/api/optimize", response_model=OptimizeResponse)
@@ -523,8 +546,40 @@ async def optimize(req: OptimizeRequest, request: Request) -> OptimizeResponse:
         raise HTTPException(status_code=400, detail="Prompt cannot be empty")
 
     _check_rate_limit(request)
-    api_key, demo_mode = _resolve_credentials()
-    if not api_key:
+    _, demo_mode = _resolve_credentials()
+
+    user_message = build_optimizer_user_message(prompt)
+    try:
+        res = await router.execute(
+            call_type="json",
+            prompt=user_message,
+            system_instruction=OPTIMIZER_SYSTEM_INSTRUCTION,
+            response_schema=OptimizedPromptSchema,
+            max_tokens=_int_env(
+                "OPTIMIZER_MAX_OUTPUT_TOKENS",
+                OPTIMIZER_MAX_OUTPUT_TOKENS,
+                minimum=128,
+            ),
+            locked_provider=req.locked_provider,
+        )
+        result = parse_optimizer_output(res.text, prompt)
+        is_fb = (
+            req.locked_provider is None
+            and len(router.provider_order) > 0
+            and res.provider != router.provider_order[0]
+        )
+        return OptimizeResponse(
+            optimized_prompt=result.optimized_prompt,
+            improvements=result.improvements,
+            model=res.model,
+            mode="live",
+            provider=res.provider,
+            input_tokens=res.input_tokens,
+            output_tokens=res.output_tokens,
+            latency_ms=res.latency_ms,
+            is_fallback=is_fb,
+        )
+    except ProviderError as exc:
         if demo_mode:
             demo_opt = optimize_prompt_demo(prompt)
             return OptimizeResponse(
@@ -532,42 +587,21 @@ async def optimize(req: OptimizeRequest, request: Request) -> OptimizeResponse:
                 improvements=demo_opt.improvements,
                 model="deterministic-demo",
                 mode="demo",
+                provider="demo",
             )
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "Prompt optimization is not configured. Set GEMINI_API_KEY or enable "
-                "DEMO_MODE=true for a clearly labelled demonstration prompt."
-            ),
-        )
-
-    model = _resolve_model()
-    user_message = build_optimizer_user_message(prompt)
-    try:
-        raw_output = await call_ai_provider(
-            user_message,
-            model,
-            api_key,
-            system_instruction=OPTIMIZER_SYSTEM_INSTRUCTION,
-            response_schema=OptimizedPromptSchema,
-            max_output_tokens=_int_env(
-                "OPTIMIZER_MAX_OUTPUT_TOKENS",
-                OPTIMIZER_MAX_OUTPUT_TOKENS,
-                minimum=128,
-            ),
-        )
-        result = parse_optimizer_output(raw_output, prompt)
-    except AIProviderError as exc:
         logger.warning(
-            "Gemini optimization failed: status=%s reason=%s",
+            "Optimization failed across providers: code=%s status=%s reason=%s",
+            exc.code,
             exc.status_code,
             str(exc),
         )
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail=exc.to_dict(),
-        ) from None
+        raise HTTPException(status_code=exc.status_code, detail=exc.to_dict()) from None
     except ValueError as exc:
+        logger.warning("Prompt optimizer output parsing failed: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=502,
+            detail="The prompt optimizer returned an invalid output. Please try again.",
+        ) from None
         logger.warning("Prompt optimizer output parsing failed: %s", type(exc).__name__)
         raise HTTPException(
             status_code=502,

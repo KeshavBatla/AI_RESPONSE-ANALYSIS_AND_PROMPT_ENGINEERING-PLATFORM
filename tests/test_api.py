@@ -11,6 +11,9 @@ client = TestClient(backend_main.app)
 @pytest.fixture(autouse=True)
 def reset_rate_limiter_and_db(tmp_path, monkeypatch):
     backend_main._rate_limit_buckets.clear()
+    for cb in backend_main.router.circuit_breakers.values():
+        cb.failure_count = 0
+        cb.last_failure_time = 0.0
     db_file = tmp_path / "api_test.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file.as_posix()}")
     monkeypatch.delenv("PUBLIC_DEPLOYMENT", raising=False)
@@ -92,18 +95,24 @@ def test_analysis_response_schema_contains_five_bounded_scores_and_explanations(
 
 def test_generate_and_optimize_without_key_return_503(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setenv("DEMO_MODE", "false")
+    backend_main.router.providers["gemini"].api_key = ""
+    backend_main.router.providers["groq"].api_key = ""
 
     gen_res = client.post("/api/generate", json={"prompt": "A valid prompt"})
     opt_res = client.post("/api/optimize", json={"prompt": "A valid prompt"})
     assert gen_res.status_code == 503
     assert opt_res.status_code == 503
-    assert "GEMINI_API_KEY" in gen_res.json()["detail"]
+    assert "GEMINI_API_KEY" in str(gen_res.json()["detail"])
 
 
 def test_demo_mode_for_generate_and_optimize(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setenv("DEMO_MODE", "true")
+    backend_main.router.providers["gemini"].api_key = ""
+    backend_main.router.providers["groq"].api_key = ""
 
     gen_res = client.post(
         "/api/generate",
@@ -128,33 +137,47 @@ def test_end_to_end_mocked_workflow_and_history_persistence(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-a-real-secret")
     monkeypatch.delenv("DEMO_MODE", raising=False)
     monkeypatch.setenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+    backend_main.router.providers["gemini"].api_key = "test-key-not-a-real-secret"
+    backend_main.router.providers["gemini"].default_model = "gemini-3.1-flash-lite"
 
     calls = []
 
-    async def fake_provider(prompt, model, api_key, **kwargs):
-        calls.append((prompt, model, kwargs))
-        if kwargs.get("response_schema") is not None:
-            return json.dumps(
-                {
-                    "optimized_prompt": (
-                        "Act as a science teacher. Explain photosynthesis to a class 8 "
-                        "student in exactly three clear bullet points."
-                    ),
-                    "improvements": [
-                        "Added age-appropriate teacher persona",
-                        "Reinforced exact three-bullet format constraint",
-                    ],
-                }
+    async def fake_execute(call_type, prompt, **kwargs):
+        calls.append((call_type, prompt, kwargs))
+        if call_type == "json":
+            return backend_main.ProviderResult(
+                text=json.dumps(
+                    {
+                        "optimized_prompt": (
+                            "Act as a science teacher. Explain photosynthesis to a class 8 "
+                            "student in exactly three clear bullet points."
+                        ),
+                        "improvements": [
+                            "Added age-appropriate teacher persona",
+                            "Reinforced exact three-bullet format constraint",
+                        ],
+                    }
+                ),
+                model="gemini-3.1-flash-lite",
+                provider="gemini",
             )
         if "science teacher" in prompt:
-            return (
-                "- Sunlight powers chlorophyll in leaves to start photosynthesis.\n"
-                "- Plants combine water and carbon dioxide to create glucose food.\n"
-                "- Oxygen is released back into the air for humans and animals."
+            return backend_main.ProviderResult(
+                text=(
+                    "- Sunlight powers chlorophyll in leaves to start photosynthesis.\n"
+                    "- Plants combine water and carbon dioxide to create glucose food.\n"
+                    "- Oxygen is released back into the air for humans and animals."
+                ),
+                model="gemini-3.1-flash-lite",
+                provider="gemini",
             )
-        return "Plants use sunlight, water, and carbon dioxide to produce food and oxygen."
+        return backend_main.ProviderResult(
+            text="Plants use sunlight, water, and carbon dioxide to produce food and oxygen.",
+            model="gemini-3.1-flash-lite",
+            provider="gemini",
+        )
 
-    monkeypatch.setattr(backend_main, "call_ai_provider", fake_provider)
+    monkeypatch.setattr(backend_main.router, "execute", fake_execute)
 
     orig_prompt = "Explain photosynthesis to a class 8 student in three bullet points."
 
@@ -249,14 +272,17 @@ def test_provider_failure_returns_sanitized_error_and_logs(monkeypatch, caplog):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-a-real-secret")
     monkeypatch.delenv("DEMO_MODE", raising=False)
 
-    async def fail_provider(*_args, **_kwargs):
-        raise backend_main.AIProviderError(
+    async def fail_execute(*_args, **_kwargs):
+        raise backend_main.ProviderError(
             "APIError:500",
+            code="PROVIDER_ERROR",
             status_code=502,
             user_detail="The AI provider could not complete the request. Please try again.",
+            retryable=False,
+            provider="gemini",
         )
 
-    monkeypatch.setattr(backend_main, "call_ai_provider", fail_provider)
+    monkeypatch.setattr(backend_main.router, "execute", fail_execute)
     response = client.post("/api/generate", json={"prompt": "A valid prompt"})
 
     assert response.status_code == 502
@@ -268,39 +294,31 @@ def test_provider_timeout_and_quota_error_mapping(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-a-real-secret")
     monkeypatch.delenv("DEMO_MODE", raising=False)
 
-    class FakeModelsTimeout:
-        def generate_content(self, **_kwargs):
-            raise TimeoutError("timed out")
+    async def timeout_execute(*_args, **_kwargs):
+        raise backend_main.ProviderError(
+            "GeminiTimeout",
+            code="TIMEOUT",
+            status_code=504,
+            user_detail="Gemini request timed out.",
+            retryable=True,
+            provider="gemini",
+        )
 
-    class FakeClientTimeout:
-        def __init__(self, **_kwargs):
-            self.models = FakeModelsTimeout()
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-    monkeypatch.setattr(backend_main.genai, "Client", FakeClientTimeout)
+    monkeypatch.setattr(backend_main.router, "execute", timeout_execute)
     timeout_res = client.post("/api/generate", json={"prompt": "Hello"})
     assert timeout_res.status_code == 504
 
-    class FakeModelsQuota:
-        def generate_content(self, **_kwargs):
-            raise backend_main.genai_errors.APIError(429, {"error": {"message": "quota"}})
+    async def quota_execute(*_args, **_kwargs):
+        raise backend_main.ProviderError(
+            "Gemini:429",
+            code="RATE_LIMIT_EXCEEDED",
+            status_code=429,
+            user_detail="Gemini API rate limit or quota exceeded.",
+            retryable=True,
+            provider="gemini",
+        )
 
-    class FakeClientQuota:
-        def __init__(self, **_kwargs):
-            self.models = FakeModelsQuota()
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-    monkeypatch.setattr(backend_main.genai, "Client", FakeClientQuota)
+    monkeypatch.setattr(backend_main.router, "execute", quota_execute)
     quota_res = client.post("/api/optimize", json={"prompt": "Hello"})
     assert quota_res.status_code == 429
 

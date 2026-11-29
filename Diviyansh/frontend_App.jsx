@@ -270,6 +270,7 @@ function GroupedBarChart({ originalScores, enhancedScores }) {
 export default function App() {
   const [activeView, setActiveView] = useState("workspace");
   const [prompt, setPrompt] = useState("");
+  const [lockProvider, setLockProvider] = useState(true);
 
   // Stage outputs
   const [originalResult, setOriginalResult] = useState(null);
@@ -418,12 +419,15 @@ export default function App() {
         setCompletedStages((prev) => [...new Set([...prev, "orig_gen"])]);
       }
 
+      // If provider lock is enabled, reuse the provider from stage 1 for subsequent stages
+      const lockedProviderName = lockProvider && origResp?.provider ? origResp.provider : null;
+
       // Stage 2: Optimize original prompt into an enhanced instruction
       if (!optData) {
         setActiveStage("optimize");
         optData = await requestJson("optimize", {
           method: "POST",
-          body: { prompt: cleanPrompt },
+          body: { prompt: cleanPrompt, locked_provider: lockedProviderName },
           signal: runController.signal,
           timeoutMs: 45000,
         });
@@ -431,12 +435,12 @@ export default function App() {
         setCompletedStages((prev) => [...new Set([...prev, "optimize"])]);
       }
 
-      // Stage 3: Generate response from enhanced prompt (same model)
+      // Stage 3: Generate response from enhanced prompt (same model / provider if locked)
       if (!enhResp) {
         setActiveStage("enh_gen");
         enhResp = await requestJson("generate", {
           method: "POST",
-          body: { prompt: optData.optimized_prompt },
+          body: { prompt: optData.optimized_prompt, locked_provider: lockedProviderName },
           signal: runController.signal,
           timeoutMs: 45000,
         });
@@ -737,9 +741,20 @@ export default function App() {
                 />
 
                 <div className="panel-footer">
-                  <span className="char-counter">
-                    {prompt.length.toLocaleString()} / {MAX_PROMPT_LENGTH.toLocaleString()} chars
-                  </span>
+                  <div className="footer-left-group">
+                    <span className="char-counter">
+                      {prompt.length.toLocaleString()} / {MAX_PROMPT_LENGTH.toLocaleString()} chars
+                    </span>
+                    <label className="provider-lock-label" title="Lock the same AI provider/model across all stages">
+                      <input
+                        type="checkbox"
+                        checked={lockProvider}
+                        onChange={(e) => setLockProvider(e.target.checked)}
+                        disabled={isRunning}
+                      />
+                      <span>Lock provider</span>
+                    </label>
+                  </div>
                   <div className="panel-actions">
                     {(originalResult || prompt) && (
                       <button
@@ -796,9 +811,17 @@ export default function App() {
                     {originalResult ? originalResult.model : "Pending"}
                   </span>
                   {originalResult && (
-                    <span className={`mode-pill ${originalResult.mode}`}>
-                      {originalResult.mode === "live" ? "Live" : "Demo"}
-                    </span>
+                    <>
+                      <span className={`mode-pill ${originalResult.mode}`}>
+                        {originalResult.mode === "live" ? "Live" : "Demo"}
+                      </span>
+                      {originalResult.provider && (
+                        <span className={`provider-badge ${originalResult.is_fallback ? "fallback" : ""}`}>
+                          {originalResult.provider}
+                          {originalResult.is_fallback ? " (fallback)" : ""}
+                        </span>
+                      )}
+                    </>
                   )}
                 </div>
 
@@ -897,9 +920,17 @@ export default function App() {
                     {enhancedResult ? enhancedResult.model : "Pending"}
                   </span>
                   {enhancedResult && (
-                    <span className={`mode-pill ${enhancedResult.mode}`}>
-                      {enhancedResult.mode === "live" ? "Live" : "Demo"}
-                    </span>
+                    <>
+                      <span className={`mode-pill ${enhancedResult.mode}`}>
+                        {enhancedResult.mode === "live" ? "Live" : "Demo"}
+                      </span>
+                      {enhancedResult.provider && (
+                        <span className={`provider-badge ${enhancedResult.is_fallback ? "fallback" : ""}`}>
+                          {enhancedResult.provider}
+                          {enhancedResult.is_fallback ? " (fallback)" : ""}
+                        </span>
+                      )}
+                    </>
                   )}
                 </div>
 
@@ -927,6 +958,17 @@ export default function App() {
 
             {comparison && (
               <section className="comparison-dashboard" aria-live="polite">
+                {originalResult?.model && enhancedResult?.model && originalResult.model !== enhancedResult.model && (
+                  <div className="model-mismatch-warning" role="alert">
+                    <span aria-hidden="true">⚠️</span>
+                    <div>
+                      <strong>Different Models Used for Comparison</strong>
+                      <p>
+                        Original response used <code>{originalResult.model}</code> ({originalResult.provider}) while enhanced response used <code>{enhancedResult.model}</code> ({enhancedResult.provider}). Comparisons across different models may reflect model capability rather than prompt engineering improvements.
+                      </p>
+                    </div>
+                  </div>
+                )}
                 <div className="comparison-header">
                   <div>
                     <p className="eyebrow">05 / BEFORE VS. AFTER METRICS COMPARISON</p>
