@@ -29,22 +29,56 @@ const WORKFLOW_STAGES = [
 ];
 
 async function requestJson(path, options = {}) {
-  const { method = "GET", body } = options;
-  const response = await fetch(`${API_BASE}/${path}`, {
-    method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const detail = Array.isArray(data.detail)
-      ? data.detail.map((item) => item.msg).join(" ")
-      : data.detail;
-    const error = new Error(detail || `Request failed (${response.status})`);
-    error.status = response.status;
-    throw error;
+  const { method = "GET", body, signal, timeoutMs = 45000 } = options;
+
+  let timeoutId = null;
+  let effectiveSignal = signal;
+
+  if (timeoutMs > 0 && typeof AbortController !== "undefined") {
+    const timeoutController = new AbortController();
+    if (signal) {
+      signal.addEventListener("abort", () => timeoutController.abort(signal.reason), { once: true });
+    }
+    timeoutId = window.setTimeout(() => {
+      timeoutController.abort(new Error("Stage request timed out after 45 seconds. The server might be waking up or busy."));
+    }, timeoutMs);
+    effectiveSignal = timeoutController.signal;
   }
-  return data;
+
+  try {
+    const response = await fetch(`${API_BASE}/${path}`, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: effectiveSignal,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      let detailMsg = "Request failed";
+      let errorObj = null;
+
+      if (data && typeof data.detail === "object" && !Array.isArray(data.detail)) {
+        errorObj = data.detail;
+        detailMsg = data.detail.message || JSON.stringify(data.detail);
+      } else if (Array.isArray(data?.detail)) {
+        detailMsg = data.detail.map((item) => item.msg || JSON.stringify(item)).join(" ");
+      } else if (typeof data?.detail === "string") {
+        detailMsg = data.detail;
+      } else {
+        detailMsg = `Request failed (${response.status})`;
+      }
+
+      const error = new Error(detailMsg);
+      error.status = response.status;
+      error.details = errorObj;
+      throw error;
+    }
+    return data;
+  } finally {
+    if (timeoutId) {
+      window.clearTimeout(timeoutId);
+    }
+  }
 }
 
 function formatDelta(value, decimals = 0) {
@@ -248,7 +282,13 @@ export default function App() {
   const [completedStages, setCompletedStages] = useState([]);
   const [failedStage, setFailedStage] = useState(null);
   const [error, setError] = useState(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const inFlightRef = useRef(false);
+  const abortControllerRef = useRef(null);
+
+  // Warmup and slow request state
+  const [backendWarming, setBackendWarming] = useState(false);
+  const [backendReady, setBackendReady] = useState(false);
 
   // History view state (kept separate from the 4-panel dashboard)
   const [historyItems, setHistoryItems] = useState([]);
@@ -256,6 +296,47 @@ export default function App() {
   const [historyError, setHistoryError] = useState(null);
 
   const isRunning = activeStage !== null;
+
+  // Warmup ping on page load to wake up Render cold starts
+  useEffect(() => {
+    let unmounted = false;
+    requestJson("health", { timeoutMs: 12000 })
+      .then(() => {
+        if (!unmounted) setBackendReady(true);
+      })
+      .catch(() => {
+        if (!unmounted) setBackendReady(false);
+      });
+    return () => {
+      unmounted = true;
+    };
+  }, []);
+
+  // Per-stage elapsed timer
+  useEffect(() => {
+    let intervalId = null;
+    if (isRunning) {
+      setElapsedSeconds(0);
+      intervalId = window.setInterval(() => {
+        setElapsedSeconds((prev) => prev + 1);
+      }, 1000);
+    } else {
+      setElapsedSeconds(0);
+    }
+    return () => {
+      if (intervalId) window.clearInterval(intervalId);
+    };
+  }, [isRunning, activeStage]);
+
+  const cancelPipeline = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort(new Error("Workflow was cancelled by the user."));
+      abortControllerRef.current = null;
+    }
+    inFlightRef.current = false;
+    setActiveStage(null);
+    setError("Stage was cancelled.");
+  };
 
   const fetchHistory = async () => {
     setHistoryLoading(true);
@@ -288,6 +369,10 @@ export default function App() {
     inFlightRef.current = true;
     setError(null);
     setFailedStage(null);
+
+    // Create a new master abort controller for this pipeline run
+    const runController = new AbortController();
+    abortControllerRef.current = runController;
 
     let origResp = originalResult;
     let optData = optimization;
@@ -326,6 +411,8 @@ export default function App() {
         origResp = await requestJson("generate", {
           method: "POST",
           body: { prompt: cleanPrompt },
+          signal: runController.signal,
+          timeoutMs: 45000,
         });
         setOriginalResult(origResp);
         setCompletedStages((prev) => [...new Set([...prev, "orig_gen"])]);
@@ -337,6 +424,8 @@ export default function App() {
         optData = await requestJson("optimize", {
           method: "POST",
           body: { prompt: cleanPrompt },
+          signal: runController.signal,
+          timeoutMs: 45000,
         });
         setOptimization(optData);
         setCompletedStages((prev) => [...new Set([...prev, "optimize"])]);
@@ -348,6 +437,8 @@ export default function App() {
         enhResp = await requestJson("generate", {
           method: "POST",
           body: { prompt: optData.optimized_prompt },
+          signal: runController.signal,
+          timeoutMs: 45000,
         });
         setEnhancedResult(enhResp);
         setCompletedStages((prev) => [...new Set([...prev, "enh_gen"])]);
@@ -367,22 +458,29 @@ export default function App() {
           mode: enhResp.mode || origResp.mode || "live",
           save_history: true,
         },
+        signal: runController.signal,
+        timeoutMs: 30000,
       });
       setComparison(compared);
       setCompletedStages(["orig_gen", "optimize", "enh_gen", "compare"]);
     } catch (err) {
-      setFailedStage((current) => current || activeStage || startFrom);
-      setError(
-        err instanceof Error
-          ? err.message
-          : "An unexpected error occurred during the workflow."
-      );
+      if (runController.signal.aborted) {
+        setError(runController.signal.reason?.message || "Workflow request was cancelled.");
+      } else {
+        setFailedStage((current) => current || activeStage || startFrom);
+        setError(
+          err instanceof Error
+            ? err.message
+            : "An unexpected error occurred during the workflow."
+        );
+      }
       setActiveStage((current) => {
-        if (current) setFailedStage(current);
+        if (current && !runController.signal.aborted) setFailedStage(current);
         return null;
       });
     } finally {
       inFlightRef.current = false;
+      abortControllerRef.current = null;
       setActiveStage(null);
     }
   };
@@ -521,26 +619,57 @@ export default function App() {
                 </p>
               </div>
               {(isRunning || completedStages.length > 0) && (
-                <ol className="stage-stepper" aria-label="Workflow progress">
-                  {WORKFLOW_STAGES.map((stage) => {
-                    const done = completedStages.includes(stage.id);
-                    const active = activeStage === stage.id;
-                    const failed = !active && failedStage === stage.id;
-                    return (
-                      <li
-                        key={stage.id}
-                        className={`stage-step ${done ? "done" : ""} ${active ? "active" : ""} ${failed ? "failed" : ""}`}
-                      >
-                        <span className="stage-dot" aria-hidden="true">
-                          {done ? "✓" : active ? "•" : failed ? "!" : ""}
-                        </span>
-                        <span>{stage.label}</span>
-                      </li>
-                    );
-                  })}
-                </ol>
+                <div className="stepper-container">
+                  <ol className="stage-stepper" aria-label="Workflow progress">
+                    {WORKFLOW_STAGES.map((stage) => {
+                      const done = completedStages.includes(stage.id);
+                      const active = activeStage === stage.id;
+                      const failed = !active && failedStage === stage.id;
+                      return (
+                        <li
+                          key={stage.id}
+                          className={`stage-step ${done ? "done" : ""} ${active ? "active" : ""} ${failed ? "failed" : ""}`}
+                        >
+                          <span className="stage-dot" aria-hidden="true">
+                            {done ? "✓" : active ? "•" : failed ? "!" : ""}
+                          </span>
+                          <span>{stage.label}</span>
+                          {active && (
+                            <span className="stage-timer" aria-label="Elapsed stage time">
+                              ({elapsedSeconds}s)
+                            </span>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                  {isRunning && (
+                    <button
+                      type="button"
+                      className="cancel-run-button"
+                      onClick={cancelPipeline}
+                      aria-label="Cancel active workflow"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
               )}
             </section>
+
+            {isRunning && elapsedSeconds >= 8 && (
+              <div className="waking-banner" role="status">
+                <span className="spinner" />
+                <div>
+                  <strong>Server is processing or waking up…</strong>
+                  <p>
+                    {elapsedSeconds >= 15
+                      ? "Free-tier hosting (like Render) can take up to 30-40 seconds to spin up from a cold sleep. Your request is active."
+                      : "Connecting to the backend model service, please hold on…"}
+                  </p>
+                </div>
+              </div>
+            )}
 
             {isDemoMode && (
               <div className="demo-banner" role="note">
@@ -646,7 +775,19 @@ export default function App() {
                     <span className="panel-step">PANEL 02</span>
                     <h2>Original AI Response</h2>
                   </div>
-                  <CopyButton text={originalResult?.response || ""} />
+                  <div className="panel-header-actions">
+                    {!isRunning && failedStage === "orig_gen" && (
+                      <button
+                        type="button"
+                        className="retry-inline-button"
+                        onClick={() => executePipeline({ startFrom: "orig_gen" })}
+                        title="Retry generating original response"
+                      >
+                        ↻ Retry this stage
+                      </button>
+                    )}
+                    <CopyButton text={originalResult?.response || ""} />
+                  </div>
                 </header>
 
                 <div className="meta-strip">
@@ -681,7 +822,19 @@ export default function App() {
                     <span className="panel-step">PANEL 03</span>
                     <h2>AI-Enhanced Prompt</h2>
                   </div>
-                  <CopyButton text={optimization?.optimized_prompt || ""} />
+                  <div className="panel-header-actions">
+                    {!isRunning && failedStage === "optimize" && (
+                      <button
+                        type="button"
+                        className="retry-inline-button"
+                        onClick={() => executePipeline({ startFrom: "optimize" })}
+                        title="Retry prompt optimization"
+                      >
+                        ↻ Retry this stage
+                      </button>
+                    )}
+                    <CopyButton text={optimization?.optimized_prompt || ""} />
+                  </div>
                 </header>
 
                 <div className="instruction-badge" role="note">
@@ -723,7 +876,19 @@ export default function App() {
                     <span className="panel-step">PANEL 04</span>
                     <h2>Enhanced AI Response</h2>
                   </div>
-                  <CopyButton text={enhancedResult?.response || ""} />
+                  <div className="panel-header-actions">
+                    {!isRunning && failedStage === "enh_gen" && (
+                      <button
+                        type="button"
+                        className="retry-inline-button"
+                        onClick={() => executePipeline({ startFrom: "enh_gen" })}
+                        title="Retry generating enhanced response"
+                      >
+                        ↻ Retry this stage
+                      </button>
+                    )}
+                    <CopyButton text={enhancedResult?.response || ""} />
+                  </div>
                 </header>
 
                 <div className="meta-strip">

@@ -229,12 +229,26 @@ class AIProviderError(Exception):
         self,
         message: str = "Provider request failed",
         *,
+        code: str = "PROVIDER_ERROR",
         status_code: int = 502,
         user_detail: str = "The AI provider could not complete the request. Please try again.",
+        retryable: bool = False,
+        provider: str = "gemini",
     ) -> None:
         super().__init__(message)
+        self.code = code
         self.status_code = status_code
         self.user_detail = user_detail
+        self.retryable = retryable
+        self.provider = provider
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "code": self.code,
+            "message": self.user_detail,
+            "retryable": self.retryable,
+            "provider": self.provider,
+        }
 
 
 def _map_api_error(exc: genai_errors.APIError) -> AIProviderError:
@@ -242,31 +256,46 @@ def _map_api_error(exc: genai_errors.APIError) -> AIProviderError:
     if code == 429:
         return AIProviderError(
             "APIError:429",
+            code="RATE_LIMIT_EXCEEDED",
             status_code=429,
             user_detail="Gemini API quota or rate limit exceeded. Please wait and try again.",
+            retryable=True,
+            provider="gemini",
         )
     if code in (401, 403):
         return AIProviderError(
             f"APIError:{code}",
+            code="AUTHENTICATION_FAILED",
             status_code=502,
             user_detail="Gemini API authentication failed. Please check the backend API key configuration.",
+            retryable=False,
+            provider="gemini",
         )
     if code in (400, 404):
         return AIProviderError(
             f"APIError:{code}",
+            code="INVALID_MODEL_OR_PROMPT",
             status_code=502,
             user_detail="The configured Gemini model could not process this request.",
+            retryable=False,
+            provider="gemini",
         )
     if code == 503:
         return AIProviderError(
             "APIError:503",
+            code="SERVICE_UNAVAILABLE",
             status_code=503,
             user_detail="The Gemini service is temporarily busy. Please try again in a moment.",
+            retryable=True,
+            provider="gemini",
         )
     return AIProviderError(
         f"APIError:{code}",
+        code="PROVIDER_ERROR",
         status_code=502,
         user_detail="The AI provider returned an error. Please try again.",
+        retryable=False,
+        provider="gemini",
     )
 
 
@@ -319,7 +348,8 @@ def _generate_gemini_text(
     response_schema: Optional[type[BaseModel]] = None,
     max_output_tokens: Optional[int] = None,
 ) -> str:
-    timeout_ms = _int_env("GEMINI_TIMEOUT_MS", DEFAULT_TIMEOUT_MS, minimum=1_000)
+    # Cap single client timeout to a reasonable ceiling (default 25s) so worst-case retries stay bounded
+    timeout_ms = min(_int_env("GEMINI_TIMEOUT_MS", 25_000, minimum=1_000), 30_000)
     token_budget = max_output_tokens or _int_env(
         "GEMINI_MAX_OUTPUT_TOKENS", DEFAULT_MAX_OUTPUT_TOKENS, minimum=64
     )
@@ -333,12 +363,19 @@ def _generate_gemini_text(
         config_kwargs["response_mime_type"] = "application/json"
         config_kwargs["response_schema"] = response_schema
 
+    start_time = time.monotonic()
+    max_overall_budget_s = 40.0  # Hard overall request timeout budget
+
     try:
         with genai.Client(
             api_key=api_key,
             http_options=types.HttpOptions(timeout=timeout_ms),
         ) as client:
+            # 2 retries (total 3 attempts) bounded by total elapsed budget and jittered backoff
             for attempt in range(3):
+                elapsed = time.monotonic() - start_time
+                if elapsed >= max_overall_budget_s:
+                    raise TimeoutError("Total provider request time budget exceeded")
                 try:
                     response = client.models.generate_content(
                         model=model,
@@ -348,7 +385,12 @@ def _generate_gemini_text(
                     break
                 except genai_errors.APIError as exc:
                     if getattr(exc, "code", None) == 503 and attempt < 2:
-                        time.sleep(1.5 * (attempt + 1))
+                        # Exponential backoff with jitter: 1.0s - 2.5s
+                        jitter = secrets.randbelow(500) / 1000.0
+                        backoff = (1.2 * (2**attempt)) + jitter
+                        if (time.monotonic() - start_time) + backoff >= max_overall_budget_s:
+                            raise
+                        time.sleep(backoff)
                         continue
                     raise
     except genai_errors.APIError as exc:
@@ -357,17 +399,30 @@ def _generate_gemini_text(
         if _is_timeout_error(exc):
             raise AIProviderError(
                 type(exc).__name__,
+                code="TIMEOUT",
                 status_code=504,
                 user_detail="The AI provider timed out before completing the request. Please try again.",
+                retryable=True,
+                provider="gemini",
             ) from None
-        raise AIProviderError(type(exc).__name__) from None
+        raise AIProviderError(
+            type(exc).__name__,
+            code="UNEXPECTED_ERROR",
+            status_code=502,
+            user_detail="The AI provider encountered an unexpected error. Please try again.",
+            retryable=False,
+            provider="gemini",
+        ) from None
 
     text = getattr(response, "text", None)
     if not isinstance(text, str) or not text.strip():
         raise AIProviderError(
             "EmptyModelResponse",
+            code="EMPTY_RESPONSE",
             status_code=502,
             user_detail="The AI provider returned an empty response. Please try again.",
+            retryable=True,
+            provider="gemini",
         )
     return text.strip()
 
@@ -453,7 +508,10 @@ async def generate(req: GenerateRequest, request: Request) -> GenerateResponse:
             exc.status_code,
             str(exc),
         )
-        raise HTTPException(status_code=exc.status_code, detail=exc.user_detail) from None
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=exc.to_dict(),
+        ) from None
 
     return GenerateResponse(response=text, model=model, mode="live")
 
@@ -505,7 +563,10 @@ async def optimize(req: OptimizeRequest, request: Request) -> OptimizeResponse:
             exc.status_code,
             str(exc),
         )
-        raise HTTPException(status_code=exc.status_code, detail=exc.user_detail) from None
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=exc.to_dict(),
+        ) from None
     except ValueError as exc:
         logger.warning("Prompt optimizer output parsing failed: %s", type(exc).__name__)
         raise HTTPException(
