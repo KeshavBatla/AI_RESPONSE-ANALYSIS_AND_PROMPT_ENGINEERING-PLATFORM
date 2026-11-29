@@ -1,0 +1,138 @@
+\section{Technology Stack, Analysis Engine, and Implementation}
+
+\subsection{Technology Stack \BvrHint{verified runtime dependencies}}
+\begin{table}[H]
+\centering\small
+\caption{Technology stack of the final platform.}\label{tab:stack}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.2\linewidth} >{\raggedright\arraybackslash}p{0.3\linewidth} X}
+\toprule
+\textbf{Layer} & \textbf{Technology} & \textbf{Role in ResponseLens} \\
+\midrule
+Frontend & HTML5, CSS3 custom properties, vanilla ES6+ JavaScript & Single-page app with hash routing, state management, dark design system (Fraunces, IBM Plex Sans/Mono via Google Fonts). \\
+Visualisation & Handcrafted SVG & Radar (spider), grouped bar, sparkline, and donut charts generated as DOM strings; no chart library. \\
+API client & \code{api.js}, Fetch API, \code{localStorage} & Bearer-token injection, 100\,s request timeout, session persistence. \\
+Backend & Python 3.10+ (tested on 3.12), Tornado $\ge$ 6.0 & Asynchronous REST handlers, static file serving, JSON error format. \\
+Security & \code{hashlib}, \code{hmac}, \code{secrets} (standard library) & PBKDF2-HMAC-SHA256 and hand-written HS256 JWT (RFC 7519). \\
+Database & SQLite 3 (WAL, foreign keys) & Five-table relational store with JSON text columns. \\
+AI providers & Google Gemini REST API; Groq chat-completions API (optional) & Live response generation; called through \code{urllib}. \\
+Offline engine & Pure Python (\code{re}) & Task classification, prompt decomposition, scoring, prompt synthesis, canned responses. \\
+Testing & Python \code{unittest} & 8 tests over crypto, RBAC, CRUD, and the engine. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{AI Response Generation \BvrHint{backend/ai\_engine.py}}
+\paragraph{Provider selection.} A key beginning with \code{gsk_} is treated as a Groq key and calls \code{openai/gpt-oss-120b} (then \code{openai/gpt-oss-20b}); any other key is treated as a Gemini key and calls the default model \code{gemini-3.8-flash}, falling back to \code{gemini-3.6-flash} and \code{gemini-3.1-flash-lite}. Gemini requests set a low thinking level to keep replies fast. The key is taken from the request body, otherwise from the user's stored profile key; if neither exists the offline engine is used.
+
+\paragraph{Retry and fallback.} Errors with HTTP 404, 429, 500, 503 or a timeout count as ``busy''. The first model is retried once after a 2\,s pause; each remaining model is tried once; the whole sequence stops after 40\,s. Any other error (for example an invalid key) is raised immediately, and the route returns HTTP 502 with the provider's message instead of silently substituting demo text.
+
+\paragraph{Requirement injection.} Non-empty requirement fields are appended to the prompt as a ``Requirements'' list (Intention, Goal, Audience, Desired length, Output format) before the provider call.
+
+\paragraph{Browser fallback.} If the backend is unreachable, the frontend can call Gemini directly with a key saved in the browser and ask the model to return a JSON evaluation of the response (seven scores, strengths, weaknesses, diagnoses, prompt analysis, improved prompt). The evaluation prompt instructs the model to consider only observable characteristics, to avoid claims about hidden reasoning, and to be critical. This is the only path in which an LLM assigns the scores.
+
+\subsection{Deterministic Analysis Engine}
+\subsubsection{Task Classification and Prompt Decomposition}
+\code{detect_task_category} assigns one of five categories by keyword families: \emph{Coding} (code, python, sql, algorithm, \dots), \emph{Summarization}, \emph{Question Answering} (compare, versus, pros and cons), \emph{Writing}, and \emph{Explanation} (default).
+
+\code{analyze_prompt_components} inspects the prompt text and the requirement fields for seven components: Task, Topic, Audience, Context, Length, Format, and Intent. Each is marked \emph{Detected}, \emph{Not specified}, or \emph{Needs Improvement}; a missing audience, length, format, or goal adds a sentence to the list of detected problems. With $d$ components detected out of $7$, the Prompt Quality Score is
+\begin{equation}
+  Q = \operatorname{clamp}_{[35,\,95]}\!\left(\left\lfloor 100\cdot\tfrac{d}{7}\right\rfloor + 15\right).
+\end{equation}
+
+\subsubsection{Constraint Checks}
+\code{check_explicit_constraints} verifies only constraints that can be tested objectively. With $W$ the response word count: a word limit stated as ``under/below/within/at most $N$ words'' passes if $W\le N$; the word ``table'' passes if the response contains a pipe character; the word ``bullet'' passes if a list line (\texttt{-}, \texttt{*}, a bullet glyph, or \texttt{1.}) is present; and a request for code passes if a fenced block or a \texttt{def} appears. The function returns $(c, p)$: checks made and checks passed.
+
+\subsubsection{The Seven Metrics}
+For a prompt $P$ and response $R$ with $W$ words, \code{score_response} returns integers in $[0,100]$:
+\begin{align}
+S_{\text{rel}} &= \begin{cases}88 & |P|_{\text{words}}>3\\ 78 & \text{otherwise}\end{cases} &
+S_{\text{cla}} &= \begin{cases}86 & \text{if $R$ contains a period}\\ 72 & \text{otherwise}\end{cases}\\
+S_{\text{con}} &= \begin{cases}92 & W<220\\ 76 & 220\le W<400\\ 64 & W\ge 400\end{cases} &
+S_{\text{cmp}} &= \begin{cases}85 & W>80\\ 68 & \text{otherwise}\end{cases}\\
+S_{\text{str}} &= \begin{cases}90 & \text{$R$ has a heading, blank line, or table}\\ 74 & \text{otherwise}\end{cases} &
+S_{\text{use}} &= 86
+\end{align}
+Constraint Adherence is $92$ when the prompt analysis found no problems and $78$ otherwise; when at least one objective check applies ($c>0$) it is replaced by
+\begin{equation}
+S_{\text{con-adh}} = \operatorname{round}\!\left(55 + 45\cdot\tfrac{p}{c}\right).
+\end{equation}
+The overall score is the rounded mean of the seven metrics,
+\begin{equation}
+O = \operatorname{round}\!\left(\tfrac{1}{7}\sum_{k=1}^{7} S_k\right),
+\end{equation}
+and the status label is \emph{Good} for $O\ge 80$, \emph{Needs Improvement} for $65\le O<80$, and \emph{Poor} otherwise. The same function scores the original and the revised response, so the rubric is identical on both sides of the comparison.
+
+\paragraph{Qualitative output.} The engine also returns strengths, weaknesses (conditioned on which prompt components are missing), two severity-rated diagnosis items, and ``requirement / observation / explanation'' triples that relate what the prompt asked or left unspecified to an observable characteristic of the response.
+
+\subsubsection{Improved-Prompt Synthesis}
+\code{synthesize_improved_prompt} builds the improved prompt from templates chosen by task category. It reuses the user's topic text, inserts the stated audience (default ``a complete beginner with no technical background''), the stated format (default ``structured paragraphs with clear headers and one real-world analogy''), a length cap, and the stated purpose. Coding prompts are extended with edge-case handling and complexity analysis; Question Answering prompts request a comparison table. The improved prompt is shown in an editable box, so the user may adjust it before generating the revised response.
+
+\subsection{Comparison Algorithm}
+\begin{lstlisting}[caption={Pseudocode of the revise-and-compare flow.},label={lst:cmp}]
+function revise(analysis, improved_prompt, api_key):
+    if api_key:
+        text <- call_provider(improved_prompt, api_key)      # live
+    else if analysis.live:
+        error 502  # original was live; a canned reply would be unfair
+    else:
+        text <- offline_revised_response(improved_prompt)     # demo
+    problems <- analyze_prompt_components(improved_prompt)
+    metrics  <- score_response(improved_prompt, text, problems)
+    store analysis.revised <- {text, metrics, live, prompt}
+
+function compare(analysis):
+    for k in 7 metrics:
+        change[k] <- revised.metrics[k] - original.metrics[k]
+        winner[k] <- Revised if change>0, Original if change<0, Tie
+    diff <- revised.overall - original.overall
+    verdict <- "New prompt wins" | "Original prompt wins" | "Tie"
+    report counts better / equal / lower, token estimate (chars/4)
+\end{lstlisting}
+The comparison page also produces an \emph{Intent and Direction Note}: it infers which of audience, length, format, and purpose the old and new prompts pin down, describes the shape of each response (list, table, code, headed sections, plain paragraphs, with word count), and estimates tokens at about four characters per token. It refuses a like-for-like claim when the original was live but the new response is demo text.
+
+\subsubsection{Worked Example}\label{sec:worked}
+Take $P$ = ``Explain photosynthesis to a class 8 student in three bullet points under 80 words.'' The prompt names audience, length, and format but not its purpose, so $d=5$ of 7 and $Q=\lfloor 100\cdot 5/7\rfloor+15=86$. Two hand-written responses were passed to the engine as custom responses:
+\begin{itemize}
+  \item $R_{\text{orig}}$: one 39-word sentence. Both checks apply; the word limit passes and the bullet check fails, so $c=2,\,p=1$ and $S_{\text{con-adh}}=\operatorname{round}(55+22.5)=78$. Scores: 88, 86, 92, 68, 74, 86, 78, giving $O=572/7\approx 82$.
+  \item $R_{\text{enh}}$: three dash bullets, 31 words. Both checks pass, so $S_{\text{con-adh}}=100$; the other six scores are unchanged, giving $O=594/7\approx 85$.
+\end{itemize}
+The overall delta is $+3$, driven entirely by Constraint Adherence ($+22$). Structure stays at 74 for both because the engine looks for headings, blank lines, or tables and does not count single-newline bullet lists as structure. This illustrates why the interface labels scores as heuristic indicators.
+
+\subsection{REST API Design}
+\begin{table}[H]
+\centering\small
+\caption{REST endpoints and the permission each requires (all under \texttt{/api}).}\label{tab:api}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.09\linewidth} >{\raggedright\arraybackslash}p{0.32\linewidth} X}
+\toprule
+\textbf{Method} & \textbf{Endpoint} & \textbf{Purpose / required permission} \\
+\midrule
+GET & \code{/health} & Uptime and runtime metadata; no authentication. \\
+POST & \code{/auth/register}, \code{/auth/login} & Create account / obtain JWT; no authentication. \\
+GET & \code{/auth/me} & Current profile and statistics; any valid token. \\
+PUT & \code{/auth/profile}, \code{/auth/password} & Update name or API key; change password. \\
+GET & \code{/analyses} & List with \code{search} and \code{filter}; \code{analysis:read}. \\
+POST & \code{/analyses/generate} & Generate and analyse; \code{analysis:create}. \\
+POST & \code{/analyses} & Save a pre-built analysis; \code{analysis:create}. \\
+GET, DELETE & \code{/analyses/:id} & Read; delete; \code{analysis:read} / \code{analysis:delete}. \\
+POST & \code{/analyses/:id/revise} & Revised response and scores; \code{analysis:revise}. \\
+GET, POST & \code{/prompts} & List / save prompts; \code{prompt:read} / \code{prompt:create}. \\
+DELETE & \code{/prompts/:id} & Remove a saved prompt; \code{prompt:delete}. \\
+GET, POST & \code{/admin/users} & Roster / create user; \code{admin:users:read} / \code{admin:users:manage}. \\
+PUT & \code{/admin/users/:id/status}, \code{/role} & Change status or role; \code{admin:users:manage}. \\
+DELETE & \code{/admin/users/:id} & Remove user; \code{admin:users:delete}. \\
+GET & \code{/admin/stats}, \code{/admin/reports} & Dashboard statistics, quality reports; \code{admin:reports:read}. \\
+GET & \code{/admin/monitoring} & Latency, errors, tokens, logs; \code{admin:monitoring:read}. \\
+GET, PUT & \code{/admin/settings} & Read / update settings; \code{admin:settings:read} / \code{:manage}. \\
+GET & \code{/admin/data/stats} & Storage statistics; \code{admin:data:read}. \\
+POST & \code{/admin/data/backup}, \code{/purge} & Database snapshot; purge temporary data; \code{admin:data:backup} / \code{:purge}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Error contract.} Errors are JSON objects \code{\{"error", "status", "details"\}}: 400 invalid input, 401 missing or invalid token, 403 insufficient role or blocked account, 404 unknown id, 409 duplicate e-mail, 502 provider failure.
+
+\subsection{Frontend Implementation}
+The SPA defines 20 pages: three public pages (landing, login, register) and 17 application pages (dashboard, new analysis, response analysis, prompt analysis, prompt improvement, revised response, comparison list and detail, history, analysis details, saved prompts, profile, and six admin pages: dashboard, users, monitoring, reports, settings, data). The router is hash-based and re-renders on every \code{hashchange}. The dashboard shows statistics, a quality sparkline, and recent analyses; the response-analysis page shows the radar chart with per-metric rows; the comparison page shows the verdict banner, both responses, the metric table, and the grouped bar chart. Access control is enforced by the backend: the client router does not itself block \code{\#admin-*} routes, so an unauthorised request simply receives HTTP 403.
+
+\subsection{Telemetry and Administration}
+\code{BaseHandler} writes one \code{system_logs} row for every response (endpoint, method, status, latency in ms, a fixed 850-token estimate for analysis POSTs, model label, user id, client IP). \code{get_monitoring_summary} aggregates the last days of traffic, recent activity, and live-versus-idle users; the monitoring endpoint reports average latency, p95 latency (the value at index $\lfloor 0.95\,n\rfloor$ of the sorted latencies of the latest 50 logs), error rate (status $\ge 400$), and total tokens. Administrators cannot deactivate, re-role, or delete their own account; only a superadmin may create, modify, or remove a superadmin.

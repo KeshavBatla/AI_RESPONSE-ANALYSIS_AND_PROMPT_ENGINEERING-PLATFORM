@@ -1,0 +1,86 @@
+\section{Background, Related Systems, and Software Requirements Specification}
+
+\subsection{Background and Related Work \BvrHint{engineering context}}
+Prompt engineering has matured from ad-hoc editing into a set of recognisable practices: stating the task explicitly, naming the audience, bounding length, requesting a format, and giving the purpose of the answer~\cite{white2023,gemini}. Existing tooling tends to fall into two groups:
+\begin{itemize}
+  \item \textbf{API playgrounds and chat interfaces.} They expose parameters such as temperature and token limits, but leave prompt rewriting and before/after judgement to the user, and have no concept of accounts, roles, or usage monitoring.
+  \item \textbf{Evaluation and observability suites.} They are built around large datasets and secondary judge models, which adds infrastructure, cost, and opaque scoring.
+\end{itemize}
+ResponseLens occupies a lightweight, educational middle ground. It targets one prompt at a time, shows \emph{which} prompt components are missing, applies one fixed rubric to both the original and the revised response, and wraps this in a governed multi-user platform that runs from a single command.
+
+\subsection{Existing Practice vs.\ Proposed System}
+\begin{table}[H]
+\centering\small
+\caption{Typical single-shot AI usage compared with the ResponseLens platform.}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.2\linewidth} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Dimension} & \textbf{Typical chat / playground} & \textbf{ResponseLens} \\
+\midrule
+Quality feedback & None; the user judges by eye. & Seven scored dimensions, strengths, weaknesses, and High/Medium/Low severity diagnoses. \\
+Prompt diagnosis & Manual. & Seven-component decomposition (Task, Topic, Audience, Context, Length, Format, Intent) with a 0--100 Prompt Quality Score. \\
+Prompt rewriting & Manual re-typing. & Synthesised improved prompt, editable before use. \\
+Before/after comparison & Subjective. & Same rubric on both responses; signed deltas, winner per metric, charts, token estimate. \\
+Reuse & Copy and paste. & Saved-prompt library with task tags and search. \\
+Access control & Single user or shared key. & Registered accounts, three roles, 24-permission matrix, account suspension. \\
+Observability & None. & Per-request telemetry: latency (average and p95), error rate, tokens, model, user. \\
+Availability & Needs a live key. & Live Gemini/Groq with retry and fallback, or deterministic offline engine. \\
+Deployment & Hosted service. & One command; SQLite file; no external services required. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Software Requirements Specification (SRS)}
+\subsubsection{Functional Requirements}
+Table~\ref{tab:fr} lists the implemented functional requirements and the module that realises each.
+
+\begin{table}[H]
+\centering\small
+\caption{Functional requirements of the ResponseLens platform.}\label{tab:fr}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.09\linewidth} X >{\raggedright\arraybackslash}p{0.27\linewidth}}
+\toprule
+\textbf{ID} & \textbf{Requirement} & \textbf{Module} \\
+\midrule
+FR-01 & Register with name, e-mail, and password; log in and receive a signed JWT and the caller's permission list. & \code{routes/auth_routes.py}, \code{auth.py} \\
+FR-02 & Submit a prompt with optional intention, goal, audience, length, format, and an optional pre-written response; obtain an AI response (live or offline) via \code{POST /api/analyses/generate}. & \code{routes/analyses_routes.py}, \code{ai_engine.py} \\
+FR-03 & Score the response on seven metrics (0--100): Relevance, Clarity, Conciseness, Completeness, Structure, Usefulness, Constraint Adherence; derive an overall score and a Good / Needs Improvement / Poor status. & \code{ai_engine.py}, \code{database.py} \\
+FR-04 & Decompose the prompt into seven components, compute a Prompt Quality Score, list detected problems, and synthesise an improved prompt. & \code{ai_engine.py} \\
+FR-05 & Generate a revised response from the improved or user-edited prompt via \code{POST /api/analyses/:id/revise} and score it on the same rubric. & \code{routes/analyses_routes.py}, \code{ai_engine.py} \\
+FR-06 & Compare original and revised responses: per-metric change and winner, overall verdict, grouped bar chart, intent-and-direction note, and token estimate. & \code{frontend/app.js} \\
+FR-07 & List analyses with text search and status filter; view details; delete (own records, or any record for admins). & \code{routes/analyses_routes.py}, \code{database.py} \\
+FR-08 & Save, list, reuse, and delete prompt templates in a personal library. & \code{routes/prompts_routes.py} \\
+FR-09 & View profile statistics; update display name, password, and API key. & \code{routes/auth_routes.py} \\
+FR-10 & Admin: list, create, suspend/deactivate/activate, re-role, and delete users, with privilege-escalation guards. & \code{routes/admin_routes.py} \\
+FR-11 & Admin: monitoring of average and p95 latency, error rate, token estimates, active users and models, and recent request logs. & \code{routes/admin_routes.py}, \code{database.py} \\
+FR-12 & Admin: reports on quality distribution, task mix, and most frequent diagnosed issues; dashboard statistics. & \code{routes/admin_routes.py} \\
+FR-13 & Admin: read and update system settings (default model, temperature, rate-limit value, maintenance flag). & \code{routes/admin_routes.py} \\
+FR-14 & Admin: storage statistics, timestamped database backup, and purge of temporary records. & \code{routes/admin_routes.py} \\
+FR-15 & Expose \code{GET /api/health} with uptime and runtime metadata for health checks. & \code{routes/health_routes.py} \\
+FR-16 & Operate fully offline using the deterministic engine when no API key is available. & \code{ai_engine.py} \\
+FR-17 & Serve the single-page frontend and the REST API on one port with hash-based client routing. & \code{server.py}, \code{frontend/} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{Non-Functional Requirements}
+\begin{table}[H]
+\centering\small
+\caption{Non-functional requirements and their realisation.}\label{tab:nfr}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.1\linewidth} >{\raggedright\arraybackslash}p{0.2\linewidth} X}
+\toprule
+\textbf{ID} & \textbf{Attribute} & \textbf{Realisation} \\
+\midrule
+NFR-01 & Credential security & Passwords stored only as PBKDF2-HMAC-SHA256 hashes (100,000 iterations, random 16-byte salt) and verified with constant-time comparison. \\
+NFR-02 & Authentication & Stateless HS256 JWTs with \code{iat} and \code{exp} claims (7-day lifetime); invalid, tampered, or expired tokens yield HTTP 401. \\
+NFR-03 & Authorisation & Every protected handler calls \code{require_permission}; insufficient privilege yields HTTP 403 with the required permission named. \\
+NFR-04 & Responsiveness & Blocking provider calls run in a worker thread via \code{run_in_executor}, so one slow AI call does not freeze other requests. \\
+NFR-05 & Fault tolerance & Provider calls use a 45\,s timeout, one retry after 2\,s on busy errors (404/429/500/503), fallback to alternative models, and a 40\,s overall budget; the frontend adds its own timeouts and error hints. \\
+NFR-06 & Availability & Deterministic offline engine requires no key or network. \\
+NFR-07 & Data integrity & SQLite foreign keys enabled; cascading deletes on user removal; parameterised SQL. \\
+NFR-08 & Concurrency & SQLite WAL mode lets readers proceed while a write is in progress. \\
+NFR-09 & Observability & Each API response is logged to \code{system_logs} (endpoint, method, status, latency, tokens, model, user, IP). \\
+NFR-10 & Portability & Python 3.10+ with one third-party package (Tornado); runs on Windows, macOS, and Linux. \\
+NFR-11 & Transparency & Scores are presented as quality indicators of observable features; the comparison page states they are associated with the prompt edit, not a guaranteed causal outcome. \\
+NFR-12 & Usability & Responsive dark-theme interface, loading skeletons, toasts, confirmation modals, and guided step navigation. \\
+\bottomrule
+\end{tabularx}
+\end{table}

@@ -1,0 +1,193 @@
+\section{System Architecture, Modeling, and Database Design}
+
+\subsection{System Architecture \BvrHint{layered, single-process, external LLM}}
+ResponseLens is organised in four layers, shown in Figure~\ref{fig:arch}:
+\begin{enumerate}
+  \item \textbf{Presentation layer} (\code{frontend/}). A vanilla ES6 single-page application. \code{app.js} holds the hash router (\code{\#dashboard}, \code{\#history}, \code{\#admin-users}, \dots), page renderers, application state, and a handcrafted SVG chart engine (radar, bar, sparkline, donut). \code{api.js} wraps \code{fetch}, injects the Bearer token, and persists the session in \code{localStorage}.
+  \item \textbf{Application layer} (\code{backend/server.py}, \code{backend/routes/}). A Tornado asynchronous server that registers 23 route patterns and also serves the static frontend, so both run on one port and no CORS configuration is needed in normal use. All handlers inherit \code{BaseHandler}, which parses JSON, verifies the JWT, enforces permissions, formats errors, and writes telemetry.
+  \item \textbf{Intelligence layer} (\code{backend/ai_engine.py}). A provider client (Gemini REST, or Groq when the key starts with \code{gsk_}) with retry and model fallback, plus a deterministic engine that classifies the task, decomposes the prompt, scores responses, and synthesises an improved prompt without any network access.
+  \item \textbf{Data layer} (\code{backend/database.py}, \code{platform.db}). SQLite with WAL and foreign keys; five tables (\code{users}, \code{analyses}, \code{saved_prompts}, \code{system_logs}, \code{system_settings}); JSON strings hold the nested metric and diagnosis structures.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \node[bx,minimum width=3.6cm,minimum height=2.7cm] (fe) at (0,0)
+    {\textbf{Browser SPA}\\[2pt]\code{frontend/}\\app.js: router, views,\\state, SVG charts\\api.js: fetch + JWT};
+  \node[bx,minimum width=5.0cm,minimum height=3.3cm] (srv) at (5.7,0)
+    {\textbf{Tornado server}\\[2pt]\code{server.py} (23 routes + static)\\\code{BaseHandler}: JWT, RBAC,\\telemetry, error format\\auth / analyses / prompts /\\admin / health controllers};
+  \node[bxw,minimum width=4.4cm,minimum height=1.9cm] (ai) at (11.9,1.45)
+    {\textbf{AI engine}\\\code{ai_engine.py}\\Live: Gemini / Groq\\Offline: deterministic};
+  \node[bxn,minimum width=4.4cm,minimum height=1.5cm] (ext) at (11.9,-1.0)
+    {\textbf{Google Gemini API}\\(Groq optional)\\\code{generateContent}};
+  \node[bxr,minimum width=5.0cm,minimum height=1.4cm] (db) at (5.7,-3.2)
+    {\textbf{SQLite (WAL)}\\\code{platform.db}: users, analyses,\\saved\_prompts, system\_logs, system\_settings};
+  \draw[arr] (fe) -- node[lab,above]{HTTP + JSON}node[lab,below]{Bearer JWT} (srv);
+  \draw[arr] (srv.north east) -- ++(0.0,0.0) |- node[lab,above,pos=0.7]{process / revise} (ai.west);
+  \draw[arr] (ai) -- node[lab,right]{HTTPS} (ext);
+  \draw[arr] (srv) -- node[lab,right]{parameterised SQL} (db);
+\end{tikzpicture}
+\caption{Layered architecture of ResponseLens.}\label{fig:arch}
+\end{figure}
+
+\paragraph{Key architectural decisions.}
+\begin{itemize}
+  \item \textbf{One server for everything.} Serving the SPA from the API process removes cross-origin problems and gives a single-command start (\code{python run_server.py}).
+  \item \textbf{Dual evaluation pipeline.} External LLMs suffer quotas and outages; a deterministic local engine keeps every workflow usable and testable without credentials.
+  \item \textbf{Stateless sessions, database-backed roles.} The JWT carries identity and role; permissions are computed from the role at request time using the permission matrix in \code{permissions.py}.
+  \item \textbf{WAL mode.} Read queries for history and telemetry do not block writes while a response is being saved.
+  \item \textbf{Non-blocking AI calls.} Provider calls are blocking HTTP requests, so handlers dispatch them to a worker thread and \code{await} the result.
+\end{itemize}
+
+\subsection{End-to-End Analysis Workflow}
+The user flow is a six-step guided pipeline (Figure~\ref{fig:flow}). The step navigator at the top of each page lets the user move back and forth once an analysis exists.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.35cm and 0.45cm]
+  \node[bx,minimum width=2.4cm] (a) {\textbf{1 New Analysis}\\prompt + requirements};
+  \node[bx,minimum width=2.4cm,right=of a] (b) {\textbf{2 Response Analysis}\\7 metrics, radar,\\diagnosis};
+  \node[bx,minimum width=2.4cm,right=of b] (c) {\textbf{3 Prompt Analysis}\\7 components,\\quality score};
+  \node[bx,minimum width=2.4cm,below=0.9cm of a] (d) {\textbf{4 Prompt Improvement}\\improved prompt\\(editable)};
+  \node[bx,minimum width=2.4cm,right=of d] (e) {\textbf{5 Revised Response}\\new answer, same\\rubric};
+  \node[bxw,minimum width=2.4cm,right=of e] (f) {\textbf{6 Comparison}\\deltas, winner,\\charts, tokens};
+  \draw[arr] (a)--(b); \draw[arr] (b)--(c); \draw[arr] (c.south) |- ($(c.south)+(0,-0.45)$) -| (d.north);
+  \draw[arr] (d)--(e); \draw[arr] (e)--(f);
+\end{tikzpicture}
+\caption{Six-step analysis workflow. Steps 1--3 are produced by one call to \texttt{POST /api/analyses/generate}; steps 4--6 by \texttt{POST /api/analyses/:id/revise}.}\label{fig:flow}
+\end{figure}
+
+\subsection{Data Flow Diagrams (DFDs)}
+\subsubsection{DFD Level 0 -- System Context}
+Figure~\ref{fig:dfd0} shows the top-level boundary. Users and administrators send credentials, prompts, and governance commands; the platform returns analyses, comparisons, and reports. External interaction is limited to the AI provider and the local SQLite store.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+  \node[bxn,minimum width=2.4cm,minimum height=1.2cm] (u) at (0,1.0) {User\\(student / prompt engineer)};
+  \node[bxn,minimum width=2.4cm,minimum height=1.2cm] (ad) at (0,-1.3) {Administrator /\\SuperAdmin};
+  \node[proc,minimum width=4.2cm,minimum height=2.0cm] (p) at (6.0,0) {\textbf{0.0 ResponseLens}\\analysis, prompt library,\\governance, telemetry};
+  \node[bxw,minimum width=3.2cm,minimum height=1.2cm] (g) at (12.0,1.3) {AI Provider\\(Gemini / Groq)};
+  \node[store,minimum width=3.2cm,minimum height=1.2cm] (d) at (12.0,-1.3) {SQLite store\\\code{platform.db}};
+  \draw[arr] (u.east) -- node[lab,above]{credentials, prompts} (p.west |- u.east) -- (p.north west);
+  \draw[arr] (p.south west) -- (p.west |- ad.east) -- node[lab,above]{reports, status} (ad.east);
+  \draw[arr] (ad.north east) -- node[lab,left,pos=0.3]{user / settings commands} (p.west);
+  \draw[arr] (p.north east) -- node[lab,above]{prompt + requirements} (g.west);
+  \draw[arr] (g.south west) -- node[lab,below,pos=0.55]{response text} (p.east);
+  \draw[arr] (p.south east) -- node[lab,below]{records, logs} (d.west);
+\end{tikzpicture}
+\caption{DFD Level 0: context diagram.}\label{fig:dfd0}
+\end{figure}
+
+\subsubsection{DFD Level 1 -- Processes and Data Stores}
+Figure~\ref{fig:dfd1} decomposes the platform into six processes and five data stores.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \node[proc,minimum width=3.0cm] (p1) at (0,3.6) {1.0 Authenticate\\\& authorise};
+  \node[proc,minimum width=3.0cm] (p2) at (5.2,3.6) {2.0 Generate \&\\analyse response};
+  \node[proc,minimum width=3.0cm] (p3) at (10.4,3.6) {3.0 Revise \&\\compare};
+  \node[proc,minimum width=3.0cm] (p4) at (0,0.6) {4.0 Prompt library\\\& history};
+  \node[proc,minimum width=3.0cm] (p5) at (5.2,0.6) {5.0 Admin\\governance};
+  \node[proc,minimum width=3.0cm] (p6) at (10.4,0.6) {6.0 Telemetry\\\& reporting};
+  \node[store,minimum width=2.6cm] (d1) at (0,-1.8) {D1 users};
+  \node[store,minimum width=2.6cm] (d2) at (3.3,-1.8) {D2 analyses};
+  \node[store,minimum width=2.6cm] (d3) at (6.6,-1.8) {D3 saved\_prompts};
+  \node[store,minimum width=2.6cm] (d4) at (9.9,-1.8) {D4 system\_logs};
+  \node[store,minimum width=2.6cm] (d5) at (13.2,-1.8) {D5 settings};
+  \node[bxw,minimum width=2.3cm] (ai) at (13.0,3.6) {AI provider};
+  \draw[arr] (p1)--node[lab,above]{token + role}(p2);
+  \draw[arr] (p2)--node[lab,above]{analysis id}(p3);
+  \draw[arr] (p3)--(ai);
+  \draw[arr] (p2.north) to[bend left=18] node[lab,above]{prompt} (ai.north west);
+  \draw[arr] (p1.south)--(d1.north);
+  \draw[arr] (p2.south) to[bend right=8] (d2.north);
+  \draw[arr] (p3.south) to[bend left=10] (d2.north east);
+  \draw[arr] (p4.south) to[bend right=8] (d3.north west);
+  \draw[arr] (p4.south east) to[bend left=5] (d2.north west);
+  \draw[arr] (p5.south west) to (d1.north east);
+  \draw[arr] (p5.south) to (d5.north west);
+  \draw[arr] (p6.south) -- (d4.north);
+\end{tikzpicture}
+\caption{DFD Level 1: processes and data stores.}\label{fig:dfd1}
+\end{figure}
+
+\subsection{UML Behavioural and Structural Modeling}
+\subsubsection{Use Case Diagram}
+Figure~\ref{fig:uc} presents the actors and use cases. An \code{admin} inherits every user use case; a \code{superadmin} additionally holds the wildcard permission and is the only role allowed to grant or alter the \code{superadmin} role.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,scale=0.86,transform shape]
+  \tikzset{uc/.style={proc,text width=3.4cm,minimum height=0.85cm}}
+  \draw[PrimaryTeal,thick,rounded corners] (1.6,-5.3) rectangle (12.8,4.1);
+  \node[font=\scriptsize\bfseries] at (7.2,3.8) {ResponseLens Platform};
+  \foreach \i/\t in {0/{Register \& log in},1/{Create analysis (prompt, requirements)},2/{View 7-metric diagnostics},3/{Improve prompt \& revise response},4/{Compare original vs revised},5/{Browse, search, delete history},6/{Save \& reuse prompts},7/{Manage profile \& API key}}{
+    \node[uc] (u\i) at (4.2,3.0-\i*1.0) {\t};}
+  \foreach \i/\t in {0/{Manage users (status, role)},1/{Monitor latency \& errors},2/{View quality reports},3/{Configure settings},4/{Backup \& purge data},5/{Delete users}}{
+    \node[uc] (a\i) at (10.2,3.0-\i*1.0) {\t};}
+  \node[bxn] (user) at (-0.6,-0.5) {\textbf{User}};
+  \node[bxn] (admin) at (14.8,-0.5) {\textbf{Admin /}\\\textbf{SuperAdmin}};
+  \node[bxw] (gem) at (7.2,-6.2) {AI provider (external)};
+  \foreach \i in {0,...,7}{\draw[-{Stealth[length=1.6mm]},DarkNavy!60] (user.east) -- (u\i.west);}
+  \foreach \i in {0,...,5}{\draw[-{Stealth[length=1.6mm]},DarkNavy!60] (admin.west) -- (a\i.east);}
+  \draw[dashed,-{Stealth[length=1.6mm]}] (u1.west) to[out=190,in=170,looseness=1.6] (gem.west);
+  \draw[dashed,-{Stealth[length=1.6mm]}] (u3.west) to[out=200,in=165,looseness=1.3] (gem.north west);
+\end{tikzpicture}
+\caption{UML use case diagram.}\label{fig:uc}
+\end{figure}
+
+\subsubsection{Sequence Diagram}
+Figure~\ref{fig:seq} traces \code{POST /api/analyses/generate}. The permission check precedes any work; the provider call is executed in a worker thread; the result is persisted and the request is logged before the response is returned.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \foreach \x/\n in {0/User,2.6/Frontend,5.4/Tornado\\handler,8.2/RBAC\\guard,10.9/AI engine,13.6/SQLite}{
+    \node[bxn,minimum width=1.9cm,minimum height=0.8cm] (h\x) at (\x,0) {\n};
+    \draw[dashed,DarkNavy!50] (\x,-0.4) -- (\x,-8.3);}
+  \def\msg#1#2#3#4{\draw[arr] (#1,#4) -- node[lab,above,font=\tiny]{#3} (#2,#4);}
+  \msg{0}{2.6}{enter prompt, click Generate}{-1.0}
+  \msg{2.6}{5.4}{POST /generate (Bearer JWT)}{-1.8}
+  \msg{5.4}{8.2}{check analysis:create}{-2.6}
+  \draw[arr,dashed] (8.2,-3.2) -- node[lab,above]{granted} (5.4,-3.2);
+  \msg{5.4}{10.9}{process\_analysis\_request (thread)}{-4.0}
+  \draw[arr,dashed] (10.9,-4.7) -- node[lab,above]{response + metrics + improved prompt} (5.4,-4.7);
+  \msg{5.4}{13.6}{INSERT analyses; INSERT system\_logs}{-5.5}
+  \draw[arr,dashed] (5.4,-6.4) -- node[lab,above]{201 Created (analysis)} (2.6,-6.4);
+  \draw[arr,dashed] (2.6,-7.2) -- node[lab,above]{render charts \& diagnostics} (0,-7.2);
+\end{tikzpicture}
+\caption{Sequence diagram of the generate-and-analyse request.}\label{fig:seq}
+\end{figure}
+
+\subsubsection{Role Hierarchy}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+  \node[bxr,minimum width=5.2cm] (s) at (0,2.4) {\textbf{superadmin}: wildcard (\texttt{*})\\grants/alters superadmin role};
+  \node[bxw,minimum width=5.2cm] (a) at (0,1.0) {\textbf{admin}: 24 permissions\\user rights + governance, telemetry, data};
+  \node[bx,minimum width=5.2cm] (u) at (0,-0.4) {\textbf{user}: 12 permissions\\analyses, prompt library, profile};
+  \node[bxn,minimum width=5.2cm] (g) at (0,-1.7) {\textbf{guest}: 2 read permissions defined\\(not reachable without a token)};
+  \draw[arr] (s)--(a); \draw[arr] (a)--(u); \draw[arr] (u)--(g);
+\end{tikzpicture}
+\caption{Role hierarchy; arrows denote inherited rights.}\label{fig:rbac}
+\end{figure}
+
+\subsection{Database Design and Entity Relationship Diagram}
+Figure~\ref{fig:erd} shows the schema created by \code{init_db()}. Nested structures (requirements, metrics, strengths, weaknesses, diagnosis, explanation, prompt analysis, detected problems, revised result) are stored as JSON text columns and parsed on read. The overall score and the status label are \emph{computed} when a row is read (rounded mean of the seven metrics; Good $\ge 80$, Needs Improvement $\ge 65$, otherwise Poor), not stored. On first start the database is seeded with 6 users, 6 analyses, 4 saved prompts, sample telemetry logs, and default settings.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,scale=0.92,transform shape]
+  \tikzset{ent/.style={draw=DarkNavy,fill=SoftTint,font=\scriptsize,align=left,inner sep=4pt,anchor=north west}}
+  \node[ent,text width=4.9cm] (users) at (0,0) {\textbf{users}\\ PK id TEXT\\ email TEXT UNIQUE\\ name, password\_hash, salt\\ role (user/admin/superadmin)\\ status (Active/Inactive/Suspended)\\ gemini\_key, joined, updated\_at};
+  \node[ent,text width=5.8cm] (an) at (6.9,0) {\textbf{analyses}\\ PK id TEXT;\ FK user\_id\\ task, date, prompt, requirements\\ response, metrics, strengths, weaknesses\\ diagnosis, explanation, prompt\_analysis\\ prompt\_quality, detected\_problems\\ improved\_prompt, revised, live, created\_at};
+  \node[ent,text width=4.9cm] (sp) at (0,-4.6) {\textbf{saved\_prompts}\\ PK id TEXT;\ FK user\_id\\ title, preview, task, date\\ full\_prompt, created\_at};
+  \node[ent,text width=4.9cm] (lg) at (6.9,-4.6) {\textbf{system\_logs}\\ PK id TEXT;\ user\_id (no FK)\\ endpoint, method, status\_code\\ latency\_ms, tokens, model\\ ip\_address, created\_at};
+  \node[ent,text width=3.2cm] (st) at (12.5,-4.6) {\textbf{system\_settings}\\ PK key TEXT\\ value, updated\_at};
+  \draw[arr] (users.east |- an.west) -- node[lab,above]{1 : N creates} (an.west |- users.east);
+  \draw[arr] (sp.north |- users.south) -- node[lab,right]{1 : N saves} (sp.north);
+\end{tikzpicture}
+\caption{Entity-relationship diagram. \texttt{analyses} and \texttt{saved\_prompts} reference \texttt{users} with \texttt{ON DELETE CASCADE}.}\label{fig:erd}
+\end{figure}

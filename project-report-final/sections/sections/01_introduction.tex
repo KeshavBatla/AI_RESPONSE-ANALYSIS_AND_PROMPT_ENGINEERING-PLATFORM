@@ -1,0 +1,47 @@
+\section{Introduction, Problem Statement, and Scope}
+
+\subsection{Introduction \BvrHint{project overview}}
+Large Language Models (LLMs) are now routine tools for explanation, summarisation, coding help, and writing. Yet most end-user workflows remain single-shot: a user types an informal prompt, reads the output, and re-types the prompt if the output misses the mark. Chat interfaces give little visibility into \emph{why} a response was too long, too vague, or in the wrong format, and none into whether a rewritten prompt actually produced a measurably better answer.
+
+ResponseLens (AI Response Analysis and Prompt Engineering Platform) addresses this gap with a transparent, multi-user web platform. Rather than training a model or claiming access to a model's hidden reasoning, it orchestrates an external provider (Google Gemini) together with inspectable analysis logic. A user follows a guided flow: \emph{New Analysis} $\rightarrow$ \emph{Response Analysis} $\rightarrow$ \emph{Prompt Analysis} $\rightarrow$ \emph{Prompt Improvement} $\rightarrow$ \emph{Revised Response} $\rightarrow$ \emph{Comparison}. Around this flow sit a saved-prompt library, a searchable history, a profile page, and an administration console with role-based governance and telemetry.
+
+\subsection{Problem Statement \BvrHint{identified engineering gaps}}
+Practical use of generative AI exposes six recurring problems that motivate this platform:
+\begin{enumerate}
+  \item \textbf{Opaque response quality.} Users receive prose or code with no structured diagnostics on relevance, readability, length discipline, coverage, formatting, or whether explicit constraints were met.
+  \item \textbf{Inefficient trial-and-error.} When a response misses a constraint (an exact bullet count, a word budget, an audience level), users regenerate repeatedly without learning which prompt change mattered.
+  \item \textbf{Under-specified prompts.} Prompts often omit audience, length, format, or purpose, leaving the model to guess. Users lack a tool that names exactly which components are missing.
+  \item \textbf{Unfair before/after comparison.} Comparing an original answer with a rewritten-prompt answer is only meaningful if both are scored by the same rubric; ad-hoc comparison is subjective.
+  \item \textbf{No governance for shared AI tooling.} Teams and classrooms need accounts, roles, the ability to suspend users, and visibility into latency, errors, and usage, none of which a plain chat window offers.
+  \item \textbf{Fragile availability.} Free-tier AI endpoints are rate-limited and intermittently overloaded; a tool that only works with a live key is unusable for demonstrations and offline study.
+\end{enumerate}
+
+\subsection{Motivation \BvrHint{contextual relevance}}
+Students, developers, and educators regularly work with rate-limited AI APIs. Reducing wasted generations and making the effect of prompt wording \emph{measurable} gives immediate practical value. The project also exercises a realistic full-stack engineering stack: REST API design, authentication and authorisation, relational schema design, asynchronous request handling, client-side SPA architecture, deterministic text analysis, fallback and retry strategies, and automated testing.
+
+\subsection{Project Objectives \BvrHint{measurable engineering goals}}
+\begin{itemize}
+  \item \textbf{O-01 (Guided analysis workflow).} Let a user submit any prompt with optional requirements, obtain an AI response, and inspect a seven-dimension quality evaluation with strengths, weaknesses, and severity-rated diagnoses.
+  \item \textbf{O-02 (Prompt decomposition and synthesis).} Decompose the prompt into Task, Topic, Audience, Context, Length, Format, and Intent; compute a Prompt Quality Score (0--100); and synthesise an improved prompt that fills the gaps.
+  \item \textbf{O-03 (Like-for-like comparison).} Generate a revised response from the improved (or user-edited) prompt, score it with the same seven-metric rubric, and report signed per-metric and overall deltas, including regressions.
+  \item \textbf{O-04 (Dual-mode AI engine).} Use a live provider when a key is available (Gemini by default, Groq optionally, with retry and model fallback) and a deterministic offline engine otherwise, so the platform always works.
+  \item \textbf{O-05 (Multi-user security with RBAC).} Provide registration and login with salted PBKDF2 hashing, signed JWT sessions, and a permission matrix enforced on every protected endpoint.
+  \item \textbf{O-06 (Governance and telemetry).} Provide an admin console for user status and role management, request telemetry with average and 95th-percentile latency and error rates, quality reports, system settings, and database backup and purge.
+  \item \textbf{O-07 (Zero-install deployment).} Run API and web application from one command with no external database server.
+\end{itemize}
+
+\subsection{Project Scope \BvrHint{system boundaries}}
+\paragraph{In scope.}
+\begin{itemize}
+  \item Single-turn text prompts with optional requirement fields (intention, goal, audience, length, format) and an optional pre-written response to analyse.
+  \item Seven-dimension evaluation, prompt decomposition, improved-prompt synthesis, revised-response generation, and side-by-side comparison with SVG radar, bar, sparkline, and donut charts.
+  \item Saved-prompt library, searchable and filterable history, profile and password management, and per-user Gemini/Groq key storage.
+  \item Registration, login, JWT sessions, three-role RBAC, and an admin console (users, monitoring, reports, settings, data).
+  \item SQLite persistence with WAL mode, seeded demo data, JSON-over-HTTP REST API (23 route patterns), and an automated \code{unittest} suite.
+\end{itemize}
+\paragraph{Out of scope.}
+\begin{itemize}
+  \item Training, fine-tuning, or hosting language models, or inspecting a model's internal reasoning.
+  \item Factual verification of responses. Scores are quality indicators, not truth checks.
+  \item Multi-turn conversations, multimodal inputs, OAuth/single sign-on, e-mail verification, and managed cloud deployment.
+\end{itemize}

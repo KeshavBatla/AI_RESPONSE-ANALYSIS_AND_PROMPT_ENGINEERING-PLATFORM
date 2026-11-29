@@ -1,0 +1,75 @@
+\section{Security, Testing, and Evaluation}
+
+\subsection{Security Design \BvrHint{authentication, RBAC, data protection}}
+\paragraph{Password storage.} \code{hash_password} derives a 32-byte key with PBKDF2-HMAC-SHA256 (100,000 iterations) and a fresh 16-byte random salt per user; only the salt and hash are stored. \code{verify_password} recomputes the key and compares with \code{hmac.compare_digest}, avoiding timing leaks.
+
+\paragraph{JSON Web Tokens.} Tokens are built from base64url header and payload and signed with HMAC-SHA256 (\code{HS256}). The payload carries \code{user_id}, \code{email}, \code{role}, \code{name}, \code{iat}, and \code{exp} (7 days). Verification checks the segment count, recomputes and compares the signature in constant time, then checks expiry; any failure returns \code{None}, which the handler turns into HTTP 401.
+
+\paragraph{Role-based access control.} \code{permissions.py} defines 24 permission constants grouped as analyses (5), prompt library (4), profile (3), user governance (3), monitoring (2), reports (2), settings (2), and data governance (3). The \code{user} role holds 12 of them, \code{admin} holds all 24, \code{superadmin} holds the wildcard, and a \code{guest} entry with two read permissions is defined for completeness. Table~\ref{tab:rbac} summarises the matrix.
+
+\begin{table}[H]
+\centering\small
+\caption{Permission matrix by role (\checkmark\ = granted).}\label{tab:rbac}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.2\linewidth} X c c c}
+\toprule
+\textbf{Category} & \textbf{Permissions} & \textbf{user} & \textbf{admin} & \textbf{superadmin} \\
+\midrule
+Analyses & \code{analysis:read, create, revise, delete, export} & \checkmark & \checkmark & \checkmark \\
+Prompt library & \code{prompt:read, create, delete, update} & \checkmark & \checkmark & \checkmark \\
+Profile & \code{profile:read, update, api_key_manage} & \checkmark & \checkmark & \checkmark \\
+User governance & \code{admin:users:read, manage, delete} & -- & \checkmark & \checkmark \\
+Monitoring & \code{admin:monitoring:read, export} & -- & \checkmark & \checkmark \\
+Reports & \code{admin:reports:read, export} & -- & \checkmark & \checkmark \\
+Settings & \code{admin:settings:read, manage} & -- & \checkmark & \checkmark \\
+Data governance & \code{admin:data:read, backup, purge} & -- & \checkmark & \checkmark \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Enforcement and privilege-escalation guards.} \code{require_permission} first requires a valid token, then compares the role against the matrix, returning HTTP 403 with the missing permission when it fails. Record scope is applied in the handlers: standard users list and delete only their own analyses and prompts, while admins operate on all. In user administration an account cannot deactivate, re-role, or delete itself, and only a superadmin may grant, alter, or remove the \code{superadmin} role. Login rejects suspended accounts, and inactive accounts, with HTTP 403.
+
+\subsection{Testing Methodology and Automated Results}
+The suite \code{backend/test_backend.py} uses Python's \code{unittest} and runs with \code{python backend/test\_backend.py}. It exercises the real modules against the SQLite database (no network calls, since the offline engine is used). In the final run \textbf{8 of 8 tests passed} in about 0.15\,s.
+
+\begin{table}[H]
+\centering\small
+\caption{Automated test cases.}\label{tab:tests}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.07\linewidth} >{\raggedright\arraybackslash}p{0.24\linewidth} X c}
+\toprule
+\textbf{\#} & \textbf{Test} & \textbf{Verified behaviour} & \textbf{Status} \\
+\midrule
+1 & Password hashing & Correct password verifies; wrong password fails. & Pass \\
+2 & JWT lifecycle & Token has three segments; payload round-trips; a corrupted token is rejected. & Pass \\
+3 & RBAC matrix & User can read/create analyses but not manage users or settings; admin can manage users, read monitoring, purge data; superadmin passes any permission. & Pass \\
+4 & User CRUD & Create (e-mail lower-cased, default role and status), look up, suspend, delete. & Pass \\
+5 & Analysis engine & Task detected as Explanation; all seven metrics present; at least two strengths, one weakness; improved prompt and revised metrics returned. & Pass \\
+6 & Analysis CRUD & Save, fetch by id, list per user, delete; overall and status computed. & Pass \\
+7 & Saved prompts CRUD & Create, list, delete. & Pass \\
+8 & Admin metrics and settings & Dashboard statistics keys present; a setting update persists. & Pass \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Coverage note.} The suite covers the cryptographic, authorisation, persistence, and engine layers. It does not exercise the HTTP handlers end to end, the live provider path, or the browser code; these were checked manually during development and are listed as future work in Section~\ref{sec:future}.
+
+\subsection{Experimental Evaluation}
+\paragraph{Offline engine on a sample prompt.} For ``Explain database indexing to a beginner'' with audience Beginner and length Short, the engine classified the task as Explanation, scored all seven metrics (88, 86, 92, 85, 90, 86, 78), and found a Prompt Quality Score of 72 with two detected problems (output format unclear; goal not stated). The offline revised response for the same analysis scored 86 against 81 overall for the original.
+
+\paragraph{Controlled comparison.} The worked example in Section~\ref{sec:worked} compares a one-sentence response with a three-bullet response for the same prompt: overall 82 versus 85 ($+3$), all of the change coming from Constraint Adherence, which is the one metric that checks explicit prompt constraints.
+
+\paragraph{Observations on the scoring paths.}
+\begin{enumerate}
+  \item \textbf{Offline scores are coarse by design.} Relevance, Usefulness, and the Clarity and Structure checks depend on a few surface signals, so several metrics are identical across very different responses. Only Constraint Adherence, Conciseness, and Completeness respond strongly to the response text.
+  \item \textbf{Offline generation is canned.} The deterministic generator returns template text per task category, so offline comparisons demonstrate the workflow and the comparison mechanics rather than real model behaviour.
+  \item \textbf{Live mode is only as consistent as the provider.} In live mode the response comes from the model; the backend still scores it with the deterministic rubric, while the browser fallback scores it with an LLM evaluator. The two scorings are not interchangeable and should not be compared with each other.
+\end{enumerate}
+
+\subsection{Application Screens}
+The following screenshots illustrate the main application workflow, captured from the running application (\code{python run_server.py}, \code{http://localhost:8000}).
+
+\shot{login.png}{0.8}{Login page with demo accounts.}
+\shot{dashboard.png}{0.8}{Admin dashboard: platform-wide statistics, user activity, and AI usage charts.}
+\shot{new-analysis.png}{0.8}{New Analysis: prompt, intention, goal, audience, length, and format.}
+\shot{response-analysis.png}{0.8}{Response Analysis: radar chart, seven metrics, strengths, weaknesses, diagnoses.}
+\shot{prompt-analysis.png}{0.8}{Prompt Analysis: seven-component decomposition and Prompt Quality Score.}
+\shot{prompt-improvement.png}{0.8}{Prompt Improvement: editable improved prompt.}

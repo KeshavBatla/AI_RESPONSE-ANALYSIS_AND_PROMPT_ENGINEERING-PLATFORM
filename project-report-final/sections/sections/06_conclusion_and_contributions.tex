@@ -1,0 +1,54 @@
+\section{Limitations, Future Scope, Team Contributions, and Conclusion}
+
+\subsection{Known Limitations \BvrHint{transparent constraints}}
+\begin{enumerate}
+  \item \textbf{Heuristic scoring.} Offline metrics are rule-based and several (Relevance, Usefulness) are close to constants. They indicate observable features, not correctness or semantic quality, and the example in Section~\ref{sec:worked} shows a bullet list receiving no Structure credit.
+  \item \textbf{Template-based prompt improvement.} The improved prompt is assembled from templates, not rewritten by a model. When the original prompt already states a format (for example ``three bullet points'') and no format field is selected, the template still appends its default format text, which can conflict with the original request; the user must review the editable prompt before revising.
+  \item \textbf{Different reference prompts in the comparison.} The revised response is scored against the improved prompt, while the original response is scored against the original prompt. Constraints added by the improved prompt can therefore raise Constraint Adherence without the answer being better for the user's original request.
+  \item \textbf{Two scoring paths.} Backend analysis is deterministic; the browser fallback uses an LLM evaluator. Results from the two paths are not directly comparable.
+  \item \textbf{Authorisation gaps.} Analysis detail and revise requests look records up by id without comparing the owner to the caller, so any authenticated user with the permission could read or revise another user's analysis if the id is known. Listing and deletion are correctly scoped.
+  \item \textbf{Session revocation.} Account status is checked at login only. A token issued before an account is suspended remains valid until it expires (up to 7 days), and the role inside the token is trusted until then.
+  \item \textbf{Secrets and transport.} The JWT signing key is a constant in \code{auth.py} (the \code{JWT_SECRET_KEY} entry in \code{.env.example} is not read), CORS allows all origins, provider keys are stored in plain text in the database and in browser \code{localStorage}, and demo accounts share a default password. The platform is intended for local or classroom use, not for exposure to the public internet in this form.
+  \item \textbf{Settings and limits not enforced.} The \code{rate_limit_per_min} and \code{maintenance_mode} settings are stored and editable but no code enforces them; the admin settings and stored-data screens are partly static interface mock-ups, and report ``export'' is a placeholder. The \code{analysis:export} and \code{prompt:update} permissions are defined but have no endpoint.
+  \item \textbf{Estimated telemetry.} Token usage is a fixed estimate per analysis request and the model label in the log is a constant, so monitoring token figures are indicative only.
+  \item \textbf{Scope.} Single-turn text prompts only; SQLite suits a single server and modest concurrency; the automated tests do not cover HTTP handlers or the browser code.
+\end{enumerate}
+
+\subsection{Future Scope \BvrHint{planned extensions}}\label{sec:future}
+\begin{itemize}
+  \item \textbf{Close the security gaps:} per-record ownership checks on detail and revise, signing key from environment, database status check on every request, restricted CORS, encrypted key storage.
+  \item \textbf{Model-assisted prompt rewriting:} an LLM prompt-engineer step that preserves explicit constraints, replacing the fixed templates.
+  \item \textbf{Fairer comparison:} score both responses against the original prompt, and add an optional semantic-similarity signal alongside the heuristics.
+  \item \textbf{Enforce settings:} rate limiting and maintenance mode, plus real token accounting from provider usage data.
+  \item \textbf{Export and reporting:} JSON/CSV export of analyses and admin reports.
+  \item \textbf{Test depth:} HTTP-level API tests with a mocked provider and browser end-to-end tests.
+  \item \textbf{Production deployment:} a managed database, containerisation, and HTTPS.
+\end{itemize}
+
+\subsection{Individual Contributions}
+\begin{table}[H]
+\centering\small
+\caption{Team roles and delivered modules.}\label{tab:team}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.17\linewidth} >{\raggedright\arraybackslash}p{0.13\linewidth} X}
+\toprule
+\textbf{Team Member} & \textbf{Roll No.} & \textbf{Delivered modules} \\
+\midrule
+Keshav Batla & 1024170374 & Backend server and routing (\code{server.py}, \code{routes/}), AI engine and provider integration with retry and fallback (\code{ai_engine.py}), telemetry, and documentation. \\
+Diviyanshu & 1024170335 & Frontend single-page application (\code{app.js}, \code{api.js}, \code{style.css}, \code{index.html}): router, analysis workflow screens, SVG chart engine, comparison and admin screens. \\
+Gurshan & 1024170270 & Authentication and RBAC (\code{auth.py}, \code{permissions.py}), SQLite schema and data layer (\code{database.py}, seed data), and the automated test suite (\code{test_backend.py}). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Conclusion \BvrHint{project summary}}
+ResponseLens turns single-shot AI use into an inspectable, comparative, and governed workflow. A user can submit a prompt, see a seven-dimension evaluation and a seven-component diagnosis, receive an improved prompt, generate a revised response, and compare both under one rubric, while administrators manage accounts, observe request telemetry, and back up the data. The platform runs from one command on a single port, works offline through a deterministic engine, and uses a live Gemini or Groq model with retry and fallback when a key is supplied. Passwords are hashed with salted PBKDF2, sessions use signed JWTs, and every protected endpoint checks a role-based permission. The automated suite of eight tests passes. The report has also been candid about the limits of the heuristic scoring and the security hardening that would be required before wider deployment, which together define the next steps for the project.
+
+\begin{thebibliography}{9}
+\bibitem{gemini} Google AI for Developers, \emph{Gemini API Documentation}, 2026. \url{https://ai.google.dev/gemini-api/docs}.
+\bibitem{tornado} Tornado Web Server Documentation, 2026. \url{https://www.tornadoweb.org/}.
+\bibitem{sqlite} SQLite Documentation: Write-Ahead Logging. \url{https://www.sqlite.org/wal.html}.
+\bibitem{jwt} M. Jones, J. Bradley, N. Sakimura, ``JSON Web Token (JWT),'' RFC 7519, IETF, 2015.
+\bibitem{pbkdf2} B. Kaliski, ``PKCS \#5: Password-Based Cryptography Specification v2.0,'' RFC 2898, IETF, 2000.
+\bibitem{white2023} J. White et al., ``A Prompt Pattern Catalog to Enhance Prompt Engineering with ChatGPT,'' arXiv:2302.11382, 2023.
+\bibitem{template} R. B. Venkataramaiyer, \emph{UCS503P Software Engineering Project Template}, Thapar Institute of Engineering and Technology, 2026.
+\end{thebibliography}
