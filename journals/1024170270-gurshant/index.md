@@ -1,8 +1,8 @@
-# Gurshant’s Journal
+# Gurshan’s Journal
 
-- **Name:** Gurshant
+- **Name:** Gurshan
 - **Roll No.:** 1024170270
-- **Email:** `gsingh_be24@thapar.edu`
+- **Email:** `gbrar_be24@thapar.edu`
 - **Primary Role:** Heuristic Scoring Engine, Fair Comparison Logic, and SQLAlchemy Persistence Layer (`Gurshant/`)
 
 ## Entries

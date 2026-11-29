@@ -4,7 +4,7 @@
 
 - **Keshav Batla** (`1024170374`) — Backend API, Gemini SDK, Prompt Optimizer, Deployment ([Journal](../journals/1024170374-keshav-batla/index.md))
 - **Diviyanshu** (`1024170335`) — React + Vite Four-Panel Dashboard & Charts ([Journal](../journals/1024170335-diviyanshu/index.md))
-- **Gurshant** (`1024170270`) — Heuristic Engine, Fair Comparison & SQLAlchemy Persistence ([Journal](../journals/1024170270-gurshant/index.md))
+- **Gurshan** (`1024170270`) — Heuristic Engine, Fair Comparison & SQLAlchemy Persistence ([Journal](../journals/1024170270-gurshant/index.md))
 
 ## Known Limitations
 

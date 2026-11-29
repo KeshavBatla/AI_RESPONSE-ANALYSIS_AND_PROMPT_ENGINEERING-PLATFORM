@@ -194,6 +194,6 @@ Observed results after final backend and frontend changes:
 - **Individual Team Journals:** [`journals/`](./journals/)
   - [Keshav Batla (`1024170374`)](./journals/1024170374-keshav-batla/index.md)
   - [Diviyanshu (`1024170335`)](./journals/1024170335-diviyanshu/index.md)
-  - [Gurshant (`1024170270`)](./journals/1024170270-gurshant/index.md)
+  - [Gurshan (`1024170270`)](./journals/1024170270-gurshant/index.md)
 - **MkDocs Documentation:** [`docs/`](./docs/) and [`mkdocs.yml`](./mkdocs.yml)
 - **Submission Checklist:** [`FINAL_SUBMISSION_CHECKLIST.md`](./FINAL_SUBMISSION_CHECKLIST.md) (unresolved placeholders and live URL verification steps)

@@ -6,7 +6,7 @@ All required student details, instructor assignment, live deployment URLs, acade
 
 - [x] **Keshav Batla** (`1024170374`) — `kbatla_be24@thapar.edu`
 - [x] **Diviyanshu** (`1024170335`) — `dverma_be24@thapar.edu`
-- [x] **Gurshant** (`1024170270`) — `gsingh_be24@thapar.edu`
+- [x] **Gurshan** (`1024170270`) — `gbrar_be24@thapar.edu`
 - [x] **Instructor:** `Paramveer Sidhu`
 
 ## 2. Live Deployment Verification
