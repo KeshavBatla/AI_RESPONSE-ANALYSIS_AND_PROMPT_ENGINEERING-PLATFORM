@@ -1,0 +1,182 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=0.85in]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{fancyhdr}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{titling}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,calc}
+\usepackage{hyperref}
+
+\definecolor{PrimaryTeal}{HTML}{087E82}
+\definecolor{DarkNavy}{HTML}{172B3A}
+\definecolor{SoftTint}{HTML}{F4F8F9}
+\definecolor{CodeBg}{HTML}{F7FAFA}
+\definecolor{WarmTint}{HTML}{FFF6E0}
+\definecolor{RoseTint}{HTML}{FCE9E9}
+\definecolor{GreenTint}{HTML}{E8F5F0}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=DarkNavy,
+  urlcolor=PrimaryTeal,
+  citecolor=PrimaryTeal,
+  plainpages=false,
+  pdfpagelabels=true,
+  pdftitle={AI Response Analysis and Prompt Engineering Platform (ResponseLens) - Final Report},
+  pdfauthor={Keshav Batla, Diviyanshu, Gurshan}
+}
+
+% Official UCS503P Template Macros
+\makeatletter
+\newcommand{\BvrSetLabInstructor}[1]{\gdef\Bvr@LabInstructor{#1}}
+\newcommand{\Bvr@LabInstructor}{Dr. Raghav B. Venkataramaiyer}
+\newcommand{\BvrLabInstructorValue}{\Bvr@LabInstructor}
+\newcommand{\BvrSubtitle}[1]{%
+  \posttitle{%
+    \par\end{center}
+    \begin{center}\large#1\end{center}
+    \vskip 0.5em}%
+}
+\makeatother
+\newcommand{\BvrHint}[1]{\texorpdfstring{{\normalfont\normalsize\itshape\color{PrimaryTeal}\hfill #1}}{}}
+
+% Inline code (verbatim-safe, so underscores and slashes need no escaping)
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small UCS503P -- Software Engineering Project (Final Report)}
+\rhead{\small ResponseLens}
+\cfoot{\thepage}
+\setlength{\headheight}{15pt}
+\setlength{\tabcolsep}{4pt}
+\setlist[itemize]{leftmargin=0.7cm,itemsep=3pt,topsep=4pt}
+\setlist[enumerate]{leftmargin=0.7cm,itemsep=3pt,topsep=4pt}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{CodeBg},
+  frame=single,
+  rulecolor=\color{PrimaryTeal!40},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false
+}
+
+% TikZ styles shared by all diagrams
+\tikzset{
+  bx/.style={draw=PrimaryTeal,rounded corners=3pt,fill=GreenTint,align=center,font=\scriptsize,inner sep=4pt,minimum height=0.9cm},
+  bxw/.style={bx,draw=orange!70!black,fill=WarmTint},
+  bxr/.style={bx,draw=red!60!black,fill=RoseTint},
+  bxn/.style={bx,draw=DarkNavy,fill=SoftTint},
+  proc/.style={draw=PrimaryTeal,ellipse,fill=GreenTint,align=center,font=\scriptsize,inner sep=2pt,minimum height=0.9cm},
+  store/.style={draw=orange!70!black,fill=WarmTint,align=center,font=\scriptsize,inner sep=4pt,minimum height=0.8cm},
+  arr/.style={-{Stealth[length=2mm]},thick,DarkNavy!80},
+  lab/.style={font=\tiny,fill=white,inner sep=1pt}
+}
+
+% Screenshot placeholder: shows the image if the file exists in assets/, otherwise a framed box
+\newcommand{\shot}[3]{% file, width, caption
+  \begin{figure}[H]\centering
+  \IfFileExists{assets/#1}{\includegraphics[width=#2\linewidth]{assets/#1}}{%
+    \fbox{\parbox[c][5.5cm][c]{#2\linewidth}{\centering\small\color{DarkNavy!70}Screenshot: \texttt{assets/#1}\\[2pt]\scriptsize(add this image and recompile)}}}
+  \caption{#3}\end{figure}}
+
+\BvrSetLabInstructor{Paramveer Sidhu}
+
+\begin{document}
+
+% -------------------------------------------------------------------------
+% TITLE PAGE
+% -------------------------------------------------------------------------
+\begin{titlepage}
+\thispagestyle{empty}
+\centering
+\vspace*{0.1cm}
+\IfFileExists{assets/tiet-logo.png}{\includegraphics[width=2.5cm]{assets/tiet-logo.png}\\[0.35cm]}{\vspace*{1.2cm}}
+{\Large\bfseries THAPAR INSTITUTE OF ENGINEERING AND TECHNOLOGY, PATIALA}\\[0.15cm]
+{\large Department of Computer Science and Engineering (CSED)}\\[0.6cm]
+
+\rule{\linewidth}{1.2pt}\\[0.35cm]
+{\LARGE\bfseries\color{DarkNavy} AI Response Analysis and Prompt Engineering Platform\\(ResponseLens)}\\[0.25cm]
+{\large\bfseries\color{PrimaryTeal} Final Project Report}\\[0.2cm]
+\rule{\linewidth}{1.2pt}\\[0.55cm]
+
+{\large Submitted in partial fulfillment of the requirements for the course}\\[0.15cm]
+{\large\bfseries UCS503P -- Software Engineering Project}\\[0.1cm]
+{\normalsize (2026--27 Odd Semester)}\\[0.55cm]
+
+{\large\bfseries Submitted By:}\\[0.25cm]
+\begin{tabularx}{0.96\linewidth}{>{\raggedright\arraybackslash}p{0.23\linewidth} >{\centering\arraybackslash}p{0.16\linewidth} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Student Name} & \textbf{Roll Number} & \textbf{Email} \\
+\midrule
+Keshav Batla & \texttt{1024170374} & \texttt{kbatla\_be24@thapar.edu} \\
+Diviyanshu & \texttt{1024170335} & \texttt{dverma\_be24@thapar.edu} \\
+Gurshan & \texttt{1024170270} & \texttt{gbrar\_be24@thapar.edu} \\
+\bottomrule
+\end{tabularx}\\[0.6cm]
+
+{\large\bfseries Submitted To:}\\[0.15cm]
+{\normalsize \BvrLabInstructorValue}\\
+{\small Computer Science and Engineering Department, TIET Patiala}\\[0.5cm]
+
+{\small
+\begin{tabularx}{0.96\linewidth}{>{\raggedright\arraybackslash}p{0.27\linewidth} X}
+\toprule
+\textbf{Source Repository} & \url{https://github.com/KeshavBatla/AI_RESPONSE-ANALYSIS_AND_PROMPT_ENGINEERING-PLATFORM} \\
+\textbf{Run Command} & \texttt{python run\_server.py} (serves API and web app on \texttt{http://localhost:8000}) \\
+\textbf{Verified Test Run} & \texttt{python backend/test\_backend.py}: 8 of 8 tests passed \\
+\bottomrule
+\end{tabularx}
+}
+
+\vfill
+{\large November 2026}
+\end{titlepage}
+
+% -------------------------------------------------------------------------
+% ABSTRACT
+% -------------------------------------------------------------------------
+\pagenumbering{roman}
+\section*{Abstract}
+\addcontentsline{toc}{section}{Abstract}
+
+Users of generative artificial intelligence systems frequently obtain responses that are overly verbose, poorly structured, mismatched to their audience, or ignorant of explicit constraints such as word limits and output formats. Without structured feedback, improving a prompt degrades into opaque trial-and-error regeneration, and organisations that share AI tooling have no way to govern who may use it or to observe how it is used. This report presents the design, implementation, and verification of \textbf{ResponseLens} (\emph{AI Response Analysis and Prompt Engineering Platform}), developed for the UCS503P Software Engineering course.
+
+ResponseLens is a full-stack web platform with three cooperating parts. The first is a \textbf{prompt and response analysis workflow}: a user submits a prompt with optional requirements (intention, goal, audience, length, format), the platform obtains an AI response, scores it on \textbf{seven dimensions} (Relevance, Clarity, Conciseness, Completeness, Structure, Usefulness, and Constraint Adherence), decomposes the prompt into seven components, diagnoses weaknesses with severity ratings, synthesises an improved prompt, generates a revised response from it, and compares the two responses metric by metric with signed deltas, bar charts, and a token estimate. The second is a \textbf{prompt library and history archive} for saving reusable templates and revisiting past evaluations. The third is an \textbf{administration console} with user governance, request telemetry, quality reports, settings, and database backup, protected by \textbf{role-based access control (RBAC)} across three roles (\texttt{user}, \texttt{admin}, \texttt{superadmin}) and 24 granular permissions.
+
+The system uses a vanilla ES6 single-page application with handcrafted SVG charts, a \textbf{Tornado} asynchronous REST backend that also serves the frontend on a single port, \textbf{SQLite} in write-ahead-logging mode, \textbf{PBKDF2-HMAC-SHA256} password hashing, and hand-implemented \textbf{RFC~7519 JSON Web Tokens}. AI responses come from the Google Gemini API (with an optional Groq key path and automatic model fallback), while a deterministic offline engine lets the whole workflow run without any API key. The platform exposes 23 REST route patterns, ships with seeded demo accounts and data, and passes its automated test suite (8 of 8 tests covering hashing, JWT lifecycle, RBAC, user CRUD, the analysis engine, analysis CRUD, prompt-library CRUD, and admin metrics). Every score is explicitly a heuristic or model-assigned quality indicator, not a guarantee of factual correctness; the report states the limits of each scoring path and the security gaps that remain.
+
+\clearpage
+\tableofcontents
+\clearpage
+\listoffigures
+\listoftables
+\clearpage
+
+\sloppy
+\pagenumbering{arabic}
+
+\input{sections/01_introduction}
+\input{sections/02_background_and_srs}
+\input{sections/03_architecture_and_design}
+\input{sections/04_algorithms_and_implementation}
+\input{sections/05_security_testing_evaluation}
+\input{sections/06_conclusion_and_contributions}
+
+\end{document}
