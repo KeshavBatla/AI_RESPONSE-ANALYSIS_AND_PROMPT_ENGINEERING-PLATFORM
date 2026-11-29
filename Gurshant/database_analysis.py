@@ -90,8 +90,6 @@ class EvaluationSession(Base):
     overall_delta = Column(Float, nullable=False)
     model = Column(String(120), nullable=False)
     mode = Column(String(20), nullable=False, default="live")
-    scorer_type = Column(String(20), nullable=False, default="heuristic")
-    verdict = Column(Text, nullable=True)
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,
@@ -125,21 +123,6 @@ def build_engine(db_url: Optional[str] = None):
 def init_db(db_url: Optional[str] = None):
     engine = build_engine(db_url)
     Base.metadata.create_all(engine)
-    # Lightweight schema sync for existing SQLite/Postgres databases missing new columns
-    from sqlalchemy import inspect, text
-
-    inspector = inspect(engine)
-    if "evaluation_sessions" in inspector.get_table_names():
-        existing_cols = {col["name"] for col in inspector.get_columns("evaluation_sessions")}
-        with engine.begin() as conn:
-            if "scorer_type" not in existing_cols:
-                conn.execute(
-                    text("ALTER TABLE evaluation_sessions ADD COLUMN scorer_type VARCHAR(20) NOT NULL DEFAULT 'heuristic'")
-                )
-            if "verdict" not in existing_cols:
-                conn.execute(
-                    text("ALTER TABLE evaluation_sessions ADD COLUMN verdict TEXT")
-                )
     return engine
 
 
@@ -176,8 +159,6 @@ def save_evaluation_session(
             overall_delta=float(comparison["overall_delta"]),
             model=model[:120],
             mode=mode[:20],
-            scorer_type=str(comparison.get("scorer_type") or ("heuristic" if comparison.get("is_heuristic", True) else "judge"))[:20],
-            verdict=comparison.get("verdict"),
         )
         session.add(record)
         session.commit()
@@ -236,8 +217,6 @@ def serialize_evaluation_session(row: EvaluationSession) -> Dict[str, Any]:
         "overall_delta": row.overall_delta,
         "model": row.model,
         "mode": row.mode,
-        "scorer_type": getattr(row, "scorer_type", "heuristic") or "heuristic",
-        "verdict": getattr(row, "verdict", None),
         "created_at": created_at.isoformat(),
     }
 

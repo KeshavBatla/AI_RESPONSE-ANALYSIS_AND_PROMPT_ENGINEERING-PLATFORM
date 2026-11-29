@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from KeshavBatla.providers.base import LLMProvider, ProviderError, ProviderResult
 
-DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b"
 
 
 class GroqProvider(LLMProvider):

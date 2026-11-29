@@ -22,24 +22,11 @@ const METRICS = [
 ];
 
 const WORKFLOW_STAGES = [
-  { id: "orig_gen", label: "1. Baseline answer" },
-  { id: "optimize", label: "2. Prompt rewrite" },
-  { id: "orig_judge", label: "3. Baseline score" },
-  { id: "enh_gen", label: "4. Improved answer" },
-  { id: "compare", label: "5. Compare" },
+  { id: "orig_gen", label: "1. Original response" },
+  { id: "optimize", label: "2. Prompt optimization" },
+  { id: "enh_gen", label: "3. Enhanced response" },
+  { id: "compare", label: "4. Metric comparison" },
 ];
-
-function estimateInitialTokens(promptText) {
-  const promptTok = Math.max(10, Math.ceil((promptText || "").length / 4));
-  // Baseline gen + rewrite + baseline judge
-  return promptTok * 3 + 1800;
-}
-
-function estimateImprovedTokens(optimizedPromptText) {
-  const promptTok = Math.max(20, Math.ceil((optimizedPromptText || "").length / 4));
-  // Enhanced gen + comparison judge
-  return promptTok * 2 + 1600;
-}
 
 async function requestJson(path, options = {}) {
   const { method = "GET", body, signal, timeoutMs = 45000 } = options;
@@ -288,7 +275,6 @@ export default function App() {
   // Stage outputs
   const [originalResult, setOriginalResult] = useState(null);
   const [optimization, setOptimization] = useState(null);
-  const [baselineJudge, setBaselineJudge] = useState(null);
   const [enhancedResult, setEnhancedResult] = useState(null);
   const [comparison, setComparison] = useState(null);
 
@@ -374,7 +360,7 @@ export default function App() {
     }
   }, [activeView]);
 
-  const executePipeline = async ({ startFrom = "orig_gen", stopAfter = null } = {}) => {
+  const executePipeline = async ({ startFrom = "orig_gen" } = {}) => {
     const cleanPrompt = prompt.trim();
     if (!cleanPrompt) {
       setError("Enter a prompt before starting the evaluation workflow.");
@@ -385,54 +371,42 @@ export default function App() {
     setError(null);
     setFailedStage(null);
 
+    // Create a new master abort controller for this pipeline run
     const runController = new AbortController();
     abortControllerRef.current = runController;
 
     let origResp = originalResult;
     let optData = optimization;
-    let baseJudge = baselineJudge;
     let enhResp = enhancedResult;
 
     if (startFrom === "orig_gen") {
       origResp = null;
       optData = null;
-      baseJudge = null;
       enhResp = null;
       setOriginalResult(null);
       setOptimization(null);
-      setBaselineJudge(null);
       setEnhancedResult(null);
       setComparison(null);
       setCompletedStages([]);
     } else if (startFrom === "optimize") {
       optData = null;
-      baseJudge = null;
       enhResp = null;
       setOptimization(null);
-      setBaselineJudge(null);
       setEnhancedResult(null);
       setComparison(null);
       setCompletedStages(["orig_gen"]);
-    } else if (startFrom === "orig_judge") {
-      baseJudge = null;
-      setBaselineJudge(null);
-      setCompletedStages(["orig_gen", "optimize"]);
     } else if (startFrom === "enh_gen") {
       enhResp = null;
       setEnhancedResult(null);
       setComparison(null);
-      setCompletedStages((prev) =>
-        [...new Set([...prev, "orig_gen", "optimize", ...(baseJudge ? ["orig_judge"] : [])])]
-      );
+      setCompletedStages(["orig_gen", "optimize"]);
     } else if (startFrom === "compare") {
       setComparison(null);
-      setCompletedStages((prev) =>
-        [...new Set([...prev, "orig_gen", "optimize", ...(baseJudge ? ["orig_judge"] : []), "enh_gen"])]
-      );
+      setCompletedStages(["orig_gen", "optimize", "enh_gen"]);
     }
 
     try {
-      // Call 1: Baseline response to ORIGINAL prompt
+      // Stage 1: Generate response from original prompt
       if (!origResp) {
         setActiveStage("orig_gen");
         origResp = await requestJson("generate", {
@@ -445,9 +419,10 @@ export default function App() {
         setCompletedStages((prev) => [...new Set([...prev, "orig_gen"])]);
       }
 
+      // If provider lock is enabled, reuse the provider from stage 1 for subsequent stages
       const lockedProviderName = lockProvider && origResp?.provider ? origResp.provider : null;
 
-      // Call 2: Prompt rewrite
+      // Stage 2: Optimize original prompt into an enhanced instruction
       if (!optData) {
         setActiveStage("optimize");
         optData = await requestJson("optimize", {
@@ -460,29 +435,7 @@ export default function App() {
         setCompletedStages((prev) => [...new Set([...prev, "optimize"])]);
       }
 
-      // Call 3: AI Judge scores baseline answer
-      if (!baseJudge && (startFrom === "orig_gen" || startFrom === "optimize" || startFrom === "orig_judge")) {
-        setActiveStage("orig_judge");
-        baseJudge = await requestJson("judge", {
-          method: "POST",
-          body: {
-            prompt: cleanPrompt,
-            response: origResp.response,
-            locked_provider: lockedProviderName,
-          },
-          signal: runController.signal,
-          timeoutMs: 45000,
-        });
-        setBaselineJudge(baseJudge);
-        setCompletedStages((prev) => [...new Set([...prev, "orig_judge"])]);
-      }
-
-      // On-demand gate: stop after baseline score unless user triggered improved answer
-      if (stopAfter === "orig_judge") {
-        return;
-      }
-
-      // Call 4: Generate response from enhanced prompt (same provider if locked)
+      // Stage 3: Generate response from enhanced prompt (same model / provider if locked)
       if (!enhResp) {
         setActiveStage("enh_gen");
         enhResp = await requestJson("generate", {
@@ -495,7 +448,7 @@ export default function App() {
         setCompletedStages((prev) => [...new Set([...prev, "enh_gen"])]);
       }
 
-      // Call 5: ONE comparison judge call scoring BOTH answers against original prompt
+      // Stage 4: Evaluate & fairly compare both responses against original prompt
       setActiveStage("compare");
       const compared = await requestJson("compare", {
         method: "POST",
@@ -508,14 +461,12 @@ export default function App() {
           model: enhResp.model || origResp.model,
           mode: enhResp.mode || origResp.mode || "live",
           save_history: true,
-          use_judge: true,
-          locked_provider: lockedProviderName,
         },
         signal: runController.signal,
-        timeoutMs: 45000,
+        timeoutMs: 30000,
       });
       setComparison(compared);
-      setCompletedStages(["orig_gen", "optimize", "orig_judge", "enh_gen", "compare"]);
+      setCompletedStages(["orig_gen", "optimize", "enh_gen", "compare"]);
     } catch (err) {
       if (runController.signal.aborted) {
         setError(runController.signal.reason?.message || "Workflow request was cancelled.");
@@ -540,20 +491,12 @@ export default function App() {
 
   const handleSubmit = (event) => {
     event.preventDefault();
-    executePipeline({ startFrom: "orig_gen", stopAfter: "orig_judge" });
-  };
-
-  const handleGenerateImproved = () => {
-    executePipeline({ startFrom: "enh_gen", stopAfter: null });
+    executePipeline({ startFrom: "orig_gen" });
   };
 
   const handleRetry = () => {
     const stageToRetry = failedStage || "orig_gen";
-    const stopAfter =
-      stageToRetry === "orig_gen" || stageToRetry === "optimize" || stageToRetry === "orig_judge"
-        ? "orig_judge"
-        : null;
-    executePipeline({ startFrom: stageToRetry, stopAfter });
+    executePipeline({ startFrom: stageToRetry });
   };
 
   const handleLoadSample = () => {
@@ -567,7 +510,6 @@ export default function App() {
     setPrompt("");
     setOriginalResult(null);
     setOptimization(null);
-    setBaselineJudge(null);
     setEnhancedResult(null);
     setComparison(null);
     setCompletedStages([]);
@@ -834,14 +776,7 @@ export default function App() {
                           <span className="spinner" /> Running…
                         </>
                       ) : (
-                        <>
-                          Generate &amp; Optimize →
-                          {prompt.trim() && (
-                            <span className="token-est-badge">
-                              ~{estimateInitialTokens(prompt).toLocaleString()} tok
-                            </span>
-                          )}
-                        </>
+                        <>Generate &amp; Optimize →</>
                       )}
                     </button>
                   </div>
@@ -892,25 +827,7 @@ export default function App() {
 
                 <div className="panel-body">
                   {originalResult ? (
-                    <>
-                      <MarkdownView content={originalResult.response} />
-                      {baselineJudge && (
-                        <div className="baseline-judge-strip" role="note">
-                          <div className="baseline-judge-head">
-                            <strong>
-                              Baseline Score:{" "}
-                              {baselineJudge.overall != null
-                                ? `${baselineJudge.overall.toFixed(1)}/100`
-                                : "Scored"}
-                            </strong>
-                            <span className={`scorer-pill ${baselineJudge.scorer_type === "judge" ? "judge" : "heuristic"}`}>
-                              {baselineJudge.scorer_type === "judge" ? "AI Judge" : "Heuristic"}
-                            </span>
-                          </div>
-                          {baselineJudge.verdict && <p>{baselineJudge.verdict}</p>}
-                        </div>
-                      )}
-                    </>
+                    <MarkdownView content={originalResult.response} />
                   ) : (
                     <PanelStatus
                       loading={activeStage === "orig_gen"}
@@ -1020,23 +937,6 @@ export default function App() {
                 <div className="panel-body">
                   {enhancedResult ? (
                     <MarkdownView content={enhancedResult.response} />
-                  ) : optimization && activeStage !== "enh_gen" ? (
-                    <div className="on-demand-panel-cta">
-                      <p>
-                        Prompt rewrite is ready. Generate the improved answer and run a fair side-by-side AI Judge comparison only when you need it.
-                      </p>
-                      <button
-                        type="button"
-                        className="primary-button"
-                        onClick={handleGenerateImproved}
-                        disabled={isRunning}
-                      >
-                        Generate improved answer →
-                        <span className="token-est-badge">
-                          ~{estimateImprovedTokens(optimization.optimized_prompt).toLocaleString()} tok
-                        </span>
-                      </button>
-                    </div>
                   ) : (
                     <PanelStatus
                       loading={activeStage === "enh_gen"}
@@ -1071,22 +971,12 @@ export default function App() {
                 )}
                 <div className="comparison-header">
                   <div>
-                    <p className="eyebrow">
-                      05 / BEFORE VS. AFTER METRICS COMPARISON{" "}
-                      <span className={`scorer-pill ${comparison.scorer_type === "judge" ? "judge" : "heuristic"}`}>
-                        {comparison.scorer_type === "judge" ? "AI Judge" : "Heuristic Fallback"}
-                      </span>
-                    </p>
+                    <p className="eyebrow">05 / BEFORE VS. AFTER METRICS COMPARISON</p>
                     <h2>Response Quality Evaluation</h2>
-                    {comparison.verdict && (
-                      <p className="judge-verdict-line">
-                        <strong>Judge Verdict:</strong> {comparison.verdict}
-                      </p>
-                    )}
                   </div>
                   <p className="heuristic-note">
-                    {comparison.disclaimer ||
-                      "Both responses are scored against the same original prompt. Scores are model opinions / heuristics, not guarantees of factual accuracy."}
+                    Both responses are scored against the <strong>same original prompt</strong> using
+                    equal-weighted heuristic indicators (not a factual accuracy check).
                   </p>
                 </div>
 
