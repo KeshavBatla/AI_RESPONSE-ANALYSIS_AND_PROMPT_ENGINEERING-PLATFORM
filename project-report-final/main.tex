@@ -89,11 +89,12 @@
   lab/.style={font=\tiny,fill=white,inner sep=1pt}
 }
 
-% Screenshot placeholder: shows the image if the file exists in assets/, otherwise a framed box
+% Screenshot placeholder: shows the image if the file exists in assets/ or assets/assets/, otherwise a framed box
 \newcommand{\shot}[3]{% file, width, caption
   \begin{figure}[H]\centering
   \IfFileExists{assets/#1}{\includegraphics[width=#2\linewidth]{assets/#1}}{%
-    \fbox{\parbox[c][5.5cm][c]{#2\linewidth}{\centering\small\color{DarkNavy!70}Screenshot: \texttt{assets/#1}\\[2pt]\scriptsize(add this image and recompile)}}}
+    \IfFileExists{assets/assets/#1}{\includegraphics[width=#2\linewidth]{assets/assets/#1}}{%
+      \fbox{\parbox[c][5.5cm][c]{#2\linewidth}{\centering\small\color{DarkNavy!70}Screenshot: \texttt{assets/#1}\\[2pt]\scriptsize(add this image and recompile)}}}}
   \caption{#3}\end{figure}}
 
 \BvrSetLabInstructor{Paramveer Sidhu}
@@ -139,6 +140,8 @@ Gurshan & \texttt{1024170270} & \texttt{gbrar\_be24@thapar.edu} \\
 \begin{tabularx}{0.96\linewidth}{>{\raggedright\arraybackslash}p{0.27\linewidth} X}
 \toprule
 \textbf{Source Repository} & \url{https://github.com/KeshavBatla/AI_RESPONSE-ANALYSIS_AND_PROMPT_ENGINEERING-PLATFORM} \\
+\textbf{Live Frontend URL} & \url{https://reponselens.vercel.app/} \\
+\textbf{Live Backend URL} & \url{https://responselens-backend.onrender.com} \\
 \textbf{Run Command} & \texttt{python run\_server.py} (serves API and web app on \texttt{http://localhost:8000}) \\
 \textbf{Verified Test Run} & \texttt{python backend/test\_backend.py}: 8 of 8 tests passed \\
 \bottomrule
@@ -172,11 +175,11 @@ The system uses a vanilla ES6 single-page application with handcrafted SVG chart
 \sloppy
 \pagenumbering{arabic}
 
-\input{sections/01_introduction}
-\input{sections/02_background_and_srs}
-\input{sections/03_architecture_and_design}
-\input{sections/04_algorithms_and_implementation}
-\input{sections/05_security_testing_evaluation}
-\input{sections/06_conclusion_and_contributions}
+\input{sections/sections/01_introduction}
+\input{sections/sections/02_background_and_srs}
+\input{sections/sections/03_architecture_and_design}
+\input{sections/sections/04_algorithms_and_implementation}
+\input{sections/sections/05_security_testing_evaluation}
+\input{sections/sections/06_conclusion_and_contributions}
 
 \end{document}
